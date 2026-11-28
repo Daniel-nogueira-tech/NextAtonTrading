@@ -14,24 +14,22 @@ def schrodinger_route():
             symbols = request.args.get("symbol")
 
         time = request.args.get("time", "5m")
-        modo = request.args.get("modo") or request.args.get("mode", "")
-        accumulation_period = request.args.get("accumulation_period", "month") # "week", "month", "all"
+        mode = request.args.get("modo") or request.args.get("mode", "")
+    
 
         if symbols is not None and not isinstance(symbols, (str, list)):
             raise ValueError("symbols deve ser uma string ou uma lista válida")
         if not time or not isinstance(time, str) or time[-1] not in ["m", "h", "d"]:
             raise ValueError("time deve ser um intervalo válido")
-        if modo not in ["real", "simulation"]:
+        if mode not in ["real", "simulation"]:
             raise ValueError("modo deve ser 'real' ou 'simulation'")
-        if accumulation_period not in ["week", "month", "all"]:
-            raise ValueError("accumulation_period deve ser 'week', 'month' ou 'all'")
+
 
       
         data_schrodinger = data_service.add_Schrodinger(
             symbols=symbols,
             time=time,
-            modo=modo,
-            accumulation_period=accumulation_period,
+            mode=mode,
         )
 
         return jsonify(data_schrodinger)

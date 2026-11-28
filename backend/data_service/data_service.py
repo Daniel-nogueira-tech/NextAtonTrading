@@ -105,20 +105,11 @@ class DataService:
         self.dados[f"PRICE"] = result
         return result   
 
-    def add_Schrodinger(
-        self,
-        symbols=None,
-        symbol=None,
-        modo="real",
-        time="1h",
-        accumulation_period="month",
-    ):
+    def add_Schrodinger( self, symbols=None, mode="real", time="5m",):
         result = get_schrodinger(
             symbols=symbols,
-            symbol=symbol,
-            modo=modo,
+            mode=mode,
             time=time,
-            accumulation_period=accumulation_period,
         )
         self.dados["schrodinger"] = result
         return result

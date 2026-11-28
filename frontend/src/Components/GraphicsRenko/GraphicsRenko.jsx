@@ -1244,7 +1244,7 @@ const GraphicsRenko = () => {
   const { retestPointsStatePrimaryRef } = useOperatingDataPrimary(trendPrimary);
   const { vpprDataRef } = useVpprData(vppr);
   const { amrsiDataRef } = useAmrsiData(rsi);
-  const { schrodingerDataRef, indicatorsBySymbol: schrodingerIndicatorsBySymbol } = useSchrodingerData(schrodinger);
+  const { indicatorsBySymbol: schrodingerIndicatorsBySymbol } = useSchrodingerData(schrodinger);
   const {
     signalsBySymbol,
     price: operatingPrices,
@@ -1259,7 +1259,7 @@ const GraphicsRenko = () => {
     getLastTrendPrimaryBySymbol,
     getLastVpprBySymbol,
     getLastAmrsiBySymbol
-  } = useOperatingInputs(isAutomaticExecutionEnabled);
+  } = useOperatingInputs(isAutomaticExecutionEnabled, schrodingerIndicatorsBySymbol);
 
   const handleOpenOrderTicket = React.useCallback((side) => {
     const symbolSignals = signalsBySymbol?.[activeSymbol] || [];

@@ -264,7 +264,7 @@ const normalizeItem = (item, keys) => {
     return normalized;
 };
 
-export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
+export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodingerIndicatorsBySymbol = {}) => {
     // MIGR-F4: subscribe only to the market feeds used by the signal calculation.
     const trend = useEngineFeed('trend');
     const fullPrice = useEngineFeed('fullPrice');
@@ -286,7 +286,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
         activeSymbol,
         balanceAndRisk,
         setOrderStop,
-        setOrderTakeProfit,
+        setOrderTakeProfit
     } = useContext(ContextGraphics);
     // FIX: avoid rerendering when the requested operation-button flags are unchanged.
     const setButtonOperationSafe = useCallback((next) => {
@@ -362,6 +362,9 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
         () => normalizeCollection(amrsiDataRef.current, "AMRSI", ["type", "time"], "signals"),
         [amrsiDataRef.current, rsiFeed]
     );
+
+    // GraphicsRenko.jsx passa o mapa de indicadores schrodinger já calculado para OperatingInputs.js
+    const schrodinger = schrodingerIndicatorsBySymbol || {};
 
     const flagsBySymbolRef = useRef(JSON.parse(localStorage.getItem("flagsBySymbol")) || {});
     const signalsHistoryRef = useRef(signalsBySymbolState || {});
@@ -1102,6 +1105,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
             const previousTrendIdentity = getTrendIdentity(lastTrendRef.current[symbol]);
 
 
+
             if (lastTrend) {
                 newLastTrends[symbol] = lastTrend;
                 lastTrendRef.current[symbol] = lastTrend;
@@ -1119,12 +1123,11 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
                 newLastAmrsi[symbol] = lastAmrsi;
                 lastAmrsiRef.current[symbol] = lastAmrsi;
             }
-            if (!lastTrend || !lastPrice) {
+
+            if (!lastTrend || !lastPrice || !lastTrendReact || !schrodinger) {
                 return;
             }
-            if (!lastTrendReact) {
-                return;
-            }
+
 
 
             const currentTrendIdentity = getTrendIdentity(lastTrend);
@@ -1234,7 +1237,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialBuy) &&
                 ENTRY_PARTIAL_BUY.includes(lastPartialEntry?.type) &&
-                currentPrice >= lastPartialEntry?.partialBuy 
+                currentPrice >= lastPartialEntry?.partialBuy
 
 
             const entryPartialSell =
@@ -1242,7 +1245,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialSell) &&
                 ENTRY_PARTIAL_SELL.includes(lastPartialEntry?.type) &&
-                currentPrice <= lastPartialEntry?.partialSell 
+                currentPrice <= lastPartialEntry?.partialSell
 
 
             const partialBuyIdentity = entryPartialBuy
@@ -1589,11 +1592,16 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
     const getLastAmrsiBySymbol = (symbol) => {
         return lastAmrsiRef.current[symbol] || null;
     }
+    const getSchrodingerBySymbol = (symbol) => {
+        const normalizedSymbol = String(symbol || '').trim().toUpperCase();
+        return schrodinger[normalizedSymbol] || null;
+    };
     return {
         trendClassification,
         trendPrimary,
         amrsi,
         vppr,
+        schrodinger,
         price,
         lastTrend: lastTrendState,
         lastTrendPrimary: lastTrendStatePrimary,
@@ -1606,6 +1614,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false) => {
         getLastVpprBySymbol,
         getLastTrendBySymbol,
         getLastTrendPrimaryBySymbol,
+        getSchrodingerBySymbol,
         calculateOrder,
         executeOrder,
         updateActiveStop,

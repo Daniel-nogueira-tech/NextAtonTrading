@@ -1212,16 +1212,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
             movements[-1]["volume"] = accumulated_volume
             accumulated_volume = 0
 
-    indicator_values = calculate_macd_ema(closes)
-
-    indicators_by_time = {
-        timestamp: indicator_values[index]
-        for index, timestamp in enumerate(timestamps)
-    }
-
-    for movement in movements:
-        movement.update(indicators_by_time.get(movement["closeTime"], {}))
-
 
     point_pivot = pivots_classification(movements)
 

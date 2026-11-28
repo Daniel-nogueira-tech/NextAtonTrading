@@ -17,7 +17,7 @@ data_service.add_vppr(modo="simulation", symbols="BTCUSDT", time="5m", accumulat
 data_service.add_rsi(mode="simulation", symbols="BTCUSDT", period=10, media_period=20)
 data_service.add_rsi_primary(mode="simulation", symbols="BTCUSDT", period=2, media_period=20)
 data_service.add_price(mode="simulation", symbol="BTCUSDT", time="5m")
-data_service.add_Schrodinger(modo="simulation", symbols="BTCUSDT", time="5m", accumulation_period="month")
+data_service.add_Schrodinger(modo="simulation", symbols="BTCUSDT", time="5m")
 
 def normalize_data():
     return data_service.indicators_dataframe()

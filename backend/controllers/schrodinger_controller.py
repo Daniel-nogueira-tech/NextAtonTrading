@@ -5,49 +5,58 @@ import matplotlib.pyplot as plt
 from scipy.stats import gaussian_kde
 from scipy.signal import find_peaks
 from scipy.ndimage import gaussian_filter1d
-from controllers.vppr_controller import get_vppr
+from controllers.trend_clarifications_controllers import trend_clarifications_atr
 
-
-def normalize_vppr_data(data):
-    """Converte a resposta do VPPR em ordens agrupadas por ativo."""
+def normalize_data(data):
+    """
+    Converte os movimentos de tendência em ordens agrupadas por símbolo.
+    """
     orders_by_symbol = {}
+    previous_close_by_symbol = {}
 
-    def add_candle(symbol, candle):
-        close = float(candle["close"])
-        wave = float(candle.get("wave_function") or candle.get("vppr") or 0)
+    for symbol_data in data:
+        symbol = symbol_data["symbol"]
 
-        order_type = str(candle.get("type", "")).lower()
-        if order_type not in ("buy", "sell"):
-            order_type = "buy" if wave >= 0 else "sell"
+        for movement in symbol_data["movements"]:
+            close = float(movement["closePrice"])
+            volume = float(movement.get("volume") or 0.0)
 
-        raw_time = candle["time"]
-        if isinstance(raw_time, datetime.datetime):
-            order_time = raw_time
-        else:
-            order_time = datetime.datetime.fromisoformat(str(raw_time))
+            previous_close = previous_close_by_symbol.get(symbol)
 
-        orders_by_symbol.setdefault(symbol, []).append({
-            "type": order_type,
-            "price": close,
-            "volume": float(candle["volume"]),
-            "time": order_time,
-            "wave_function": wave,
-        })
+            if previous_close is None:
+                delta_price = 0.0
+                order_type = "neutral"
+            else:
+                delta_price = close - previous_close
 
-    def visit(item, fallback_symbol="UNKNOWN"):
-        if isinstance(item, list):
-            for child in item:
-                visit(child, fallback_symbol)
-        elif isinstance(item, dict):
-            if "result" in item:
-                symbol = str(item.get("symbol", fallback_symbol))
-                visit(item["result"], symbol)
-            elif "close" in item and "time" in item:
-                symbol = str(item.get("symbol", fallback_symbol))
-                add_candle(symbol, item)
+                if delta_price > 0:
+                    order_type = "buy"
+                elif delta_price < 0:
+                    order_type = "sell"
+                else:
+                    order_type = "neutral"
 
-    visit(data)
+            raw_time = movement["closeTime"]
+
+            if isinstance(raw_time, datetime.datetime):
+                order_time = raw_time
+            else:
+                order_time = datetime.datetime.fromisoformat(
+                    str(raw_time).replace("Z", "+00:00")
+                )
+
+            orders_by_symbol.setdefault(symbol, []).append({
+                "type": order_type,
+                "price": close,
+                "volume": volume,
+                "time": order_time,
+                "wave_function": delta_price
+            })
+
+            previous_close_by_symbol[symbol] = close
+
     return orders_by_symbol
+
 
 
 # ===============Função de onda Ψ=============== #
@@ -175,7 +184,7 @@ def calculate_planck_constant(orders, alpha=0.1):
 
 # ===============Evolução de função de onda Ψ==============#
 def evolve_wave_function(orders,
-                         window=10,
+                         window=50,
                          min_window=1):
     """
     Probabilidade frequentista simples de subida/queda numa janela móvel.
@@ -270,7 +279,6 @@ def power_surges(orders, smooth=1, prominence=0.20):
     return surge_points
 
 # ================Colapso da função de onda================#
-
 def _calculate_schrodinger(orders):
     peaks = power_surges(orders, smooth=1, prominence=0.65)
 
@@ -321,20 +329,16 @@ def _calculate_schrodinger(orders):
 
 def get_schrodinger(
     symbols=None,
-    symbol=None,
-    modo=None,
+    mode=None,
     time="5m",
-    accumulation_period="month",
 ): 
     """Calcula o modelo separadamente para cada ativo recebido do VPPR."""
-    vppr_data = get_vppr(
+    vppr_data = trend_clarifications_atr(
         symbols=symbols,
-        symbol=symbol,
-        modo=modo,
+        mode=mode,
         time=time,
-        accumulation_period=accumulation_period,
     )
-    orders_by_symbol = normalize_vppr_data(vppr_data)
+    orders_by_symbol = normalize_data(vppr_data)
     results = {}
 
     for symbol, symbol_orders in orders_by_symbol.items():
