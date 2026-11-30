@@ -264,25 +264,22 @@ const normalizeItem = (item, keys) => {
     return normalized;
 };
 
-export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodingerIndicatorsBySymbol = {}) => {
+export const useOperatingInputs = (
+    isAutomaticExecutionEnabled = false,
+    indicatorData = {},
+) => {
     // MIGR-F4: subscribe only to the market feeds used by the signal calculation.
     const trend = useEngineFeed('trend');
     const fullPrice = useEngineFeed('fullPrice');
-    const vpprFeed = useEngineFeed('vppr');
-    const rsiFeed = useEngineFeed('rsi');
     const {
         sendOperationData: sendOperationDataToContext,
         signalsBySymbolState,
         setSignalsBySymbolState,
-        retestPointsStateRef,
-        pontsPartialRef,
-        retestPointsStatePrimaryRef,
-        amrsiDataRef,
-        vpprDataRef,
         buttonOperation,
         setButtonOperation,
         setResultOperations,
         resultOperations,
+        simulationResetVersion,
         activeSymbol,
         balanceAndRisk,
         setOrderStop,
@@ -333,19 +330,28 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
     const isPriceInsideBand = (trendItem, closePrice) => !isPriceOutsideBand(trendItem, closePrice);
 
     // ====================== HOOKS DOS INDICADORES ======================
+    const {
+        retestPoints = [],
+        partialPoints = [],
+        primaryRetestPoints = [],
+        vpprSignals = [],
+        amrsiSignals = [],
+        schrodingerIndicatorsBySymbol = {},
+    } = indicatorData;
+
     const trendClassification = useMemo(
-        () => normalizeCollection(retestPointsStateRef.current, "TREND", ["type", "time", "buy", "sell", "stop", "limite", "BandLow", "BandHigh", "pivot", "pivotExit"], "operations"),
-        [retestPointsStateRef.current]
+        () => normalizeCollection(retestPoints, "TREND", ["type", "time", "buy", "sell", "stop", "limite", "BandLow", "BandHigh", "pivot", "pivotExit"], "operations"),
+        [retestPoints]
     );
 
     const partialEntry = useMemo(
-        () => normalizeCollection(pontsPartialRef.current, "PARTIAL", ["type", "time", "partialBuy", "partialSell"]),
-        [pontsPartialRef.current]
+        () => normalizeCollection(partialPoints, "PARTIAL", ["type", "time", "partialBuy", "partialSell"]),
+        [partialPoints]
     );
 
     const trendPrimary = useMemo(
-        () => normalizeCollection(retestPointsStatePrimaryRef.current, "TREND_PRIMARY", ["type", "time", "buy", "sell", "stop", "pivotExit"], "operations"),
-        [retestPointsStatePrimaryRef.current]
+        () => normalizeCollection(primaryRetestPoints, "TREND_PRIMARY", ["type", "time", "buy", "sell", "stop", "pivotExit"], "operations"),
+        [primaryRetestPoints]
     );
 
     const price = useMemo(
@@ -354,20 +360,22 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
     );
 
     const vppr = useMemo(
-        () => normalizeCollection(vpprDataRef.current, "VPPR", ["type", "vpprTrend", "time", "major", "volumeEmaSignal"], "signals"),
-        [vpprDataRef.current, vpprFeed]
+        () => normalizeCollection(vpprSignals, "VPPR", ["type", "vpprTrend", "time", "major", "volumeEmaSignal"], "signals"),
+        [vpprSignals]
     );
 
     const amrsi = useMemo(
-        () => normalizeCollection(amrsiDataRef.current, "AMRSI", ["type", "time"], "signals"),
-        [amrsiDataRef.current, rsiFeed]
+        () => normalizeCollection(amrsiSignals, "AMRSI", ["type", "time"], "signals"),
+        [amrsiSignals]
     );
 
     // GraphicsRenko.jsx passa o mapa de indicadores schrodinger já calculado para OperatingInputs.js
-    const schrodinger = schrodingerIndicatorsBySymbol || {};
+    const schrodinger = schrodingerIndicatorsBySymbol;
 
     const flagsBySymbolRef = useRef(JSON.parse(localStorage.getItem("flagsBySymbol")) || {});
     const signalsHistoryRef = useRef(signalsBySymbolState || {});
+    const previousSimulationResetVersionRef = useRef(simulationResetVersion);
+    const skipProcessingAfterResetRef = useRef(false);
     useEffect(() => {
         signalsHistoryRef.current = signalsBySymbolState || {};
     }, [signalsBySymbolState]);
@@ -950,6 +958,27 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
     const pendingPartialEntriesRef = useRef(new Set());
     const pendingAutomaticExitsRef = useRef(new Set());
 
+    useEffect(() => {
+        if (previousSimulationResetVersionRef.current === simulationResetVersion) return;
+        previousSimulationResetVersionRef.current = simulationResetVersion;
+        skipProcessingAfterResetRef.current = true;
+        flagsBySymbolRef.current = {};
+        signalsHistoryRef.current = {};
+        lastTrendRef.current = {};
+        lastTrendRefPrimary.current = {};
+        lastVpprRef.current = {};
+        lastAmrsiRef.current = {};
+        pendingExitsRef.current.clear();
+        pendingAutomaticOrdersRef.current.clear();
+        pendingPartialEntriesRef.current.clear();
+        pendingAutomaticExitsRef.current.clear();
+        operationCalculationIdRef.current += 1;
+        setLastTrendState({});
+        setLastTrendStatePrimary({});
+        setLastVpprState({});
+        setLastAmrsiState({});
+    }, [simulationResetVersion]);
+
 
     useEffect(() => {
         const allSignals = Object.values(signalsBySymbolState || {}).flatMap(signals => (
@@ -1035,6 +1064,20 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
 
 
     useEffect(() => {
+        if (skipProcessingAfterResetRef.current) {
+            const hasCurrentFeedData = [
+                price,
+                trendClassification,
+                trendPrimary,
+                amrsi,
+                vppr,
+            ].some(collection => collection.some(item => item.result?.length > 0));
+            if (hasCurrentFeedData) return;
+
+            skipProcessingAfterResetRef.current = false;
+            return;
+        }
+
         if (
             price.length === 0 &&
             trendClassification.length === 0 &&
@@ -1087,13 +1130,14 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
                 };
             }
 
-            const lastTrendArray = trendClassification.find(item => item.symbol === symbol)?.result || [];
-            const lastTrendPrimaryArray = trendPrimary.find(item => item.symbol === symbol)?.result || [];
-            const lastAmrsiArray = amrsi.find(item => item.symbol === symbol)?.result || [];
-            const lastVpprArray = vppr.find(item => item.symbol === symbol)?.result || [];
-            const lastPriceArray = price.find(item => item.symbol === symbol)?.result || [];
-            const lastPartialEntryArray = partialEntry.find(item => item.symbol === symbol)?.result || [];
-            const lasttrendReactArray = trend.find(item => item.symbol === symbol)?.movements || [];
+            const lastTrendArray = trendClassification?.find(item => item.symbol === symbol)?.result || [];
+            const lastTrendPrimaryArray = trendPrimary?.find(item => item.symbol === symbol)?.result || [];
+            const lastAmrsiArray = amrsi?.find(item => item.symbol === symbol)?.result || [];
+            const lastVpprArray = vppr?.find(item => item.symbol === symbol)?.result || [];
+            const lastPriceArray = price?.find(item => item.symbol === symbol)?.result || [];
+            const lastPartialEntryArray = partialEntry?.find(item => item.symbol === symbol)?.result || [];
+            const lasttrendReactArray = trend?.find(item => item.symbol === symbol)?.movements || [];
+            const lastSchrodinger = schrodinger?.[symbol]
 
             const lastTrend = lastTrendArray[lastTrendArray.length - 1];
             const lastTrendPrimary = lastTrendPrimaryArray[lastTrendPrimaryArray.length - 1];
@@ -1124,7 +1168,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
                 lastAmrsiRef.current[symbol] = lastAmrsi;
             }
 
-            if (!lastTrend || !lastPrice || !lastTrendReact || !schrodinger) {
+            if (!lastTrend || !lastPrice || !lastTrendReact) {
                 return;
             }
 
@@ -1204,6 +1248,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
 
             // ─── Condições técnicas (sem clique, sem modo) ─────────────────────────────
             const technicalBuyCondition =
+                !isTrendBlocked &&
                 hasValidTradingFunds &&
                 isNewMovement &&
                 directionAllowsBuy &&
@@ -1212,12 +1257,14 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
                 Number.isFinite(buyTriggerPrice) &&
                 Number.isFinite(entryStop) &&
                 // primaryDirection === 'BUY' &&
+                lastSchrodinger?.evolution?.psiBuy >= 0.57 &&
                 TYPE_RALLY_BUY.includes(lastTrend?.type) &&
                 entryStop < currentPrice &&
                 currentPrice >= buyTriggerPrice &&
                 !TYPE_BUY_EXIT.includes(lastTrend?.type)
 
             const technicalSellCondition =
+                !isTrendBlocked &&
                 hasValidTradingFunds &&
                 isNewMovement &&
                 directionAllowsSell &&
@@ -1226,6 +1273,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
                 Number.isFinite(sellTriggerPrice) &&
                 Number.isFinite(entryStop) &&
                 //primaryDirection === 'SELL' &&
+                lastSchrodinger?.evolution?.psiSell >= 0.57 &&
                 TYPE_RALLY_SELL.includes(lastTrend?.type) &&
                 entryStop > currentPrice &&
                 currentPrice <= sellTriggerPrice &&
@@ -1578,6 +1626,7 @@ export const useOperatingInputs = (isAutomaticExecutionEnabled = false, schrodin
         setButtonOperationSafe,
         setSignalsBySymbolState,
         sendOperationData,
+        simulationResetVersion,
     ]);
 
     const getLastTrendBySymbol = (symbol) => {

@@ -431,7 +431,9 @@ export const createMarketEngine = ({
       const cached = clockMapCache.get(item.symbol)
       const currentTime = cached?.cursor === currentCursor
         ? cached.time
-        : getTimeValue(getPriceSeries(item)[Math.max(0, currentCursor - 1)])
+        : currentCursor > 0
+          ? getTimeValue(getPriceSeries(item)[currentCursor - 1])
+          : null
 
       if (cached?.cursor !== currentCursor) {
         clockMapCache.set(item.symbol, { cursor: currentCursor, time: currentTime })
@@ -467,6 +469,11 @@ export const createMarketEngine = ({
   )
   const listeners = new Set()
   const feedCache = { ...snapshot }
+  let forceFeedRebuild = false
+
+  const requestFeedRebuild = () => {
+    forceFeedRebuild = true
+  }
 
   const publish = () => {
     if (destroyed || pendingFrame) return
@@ -475,6 +482,13 @@ export const createMarketEngine = ({
       if (destroyed) return
 
       if (snapshotPending) {
+        const shouldReplaceSnapshot = forceFeedRebuild
+        if (shouldReplaceSnapshot) {
+          Object.keys(feedCache).forEach((feedName) => {
+            feedCache[feedName] = null
+          })
+          forceFeedRebuild = false
+        }
         const nextClockMap = getSymbolClockMapCached(sources.fullPrice, cursor)
         const clockMapKey = Object.keys(nextClockMap)
           .sort()
@@ -516,7 +530,7 @@ export const createMarketEngine = ({
         })
         // MEM-FIX-2: remember the clock after publishing all feeds for it.
         lastClockMapKey = clockMapKey
-        if (snapshotChanged) {
+        if (snapshotChanged || shouldReplaceSnapshot) {
           snapshot = nextSnapshot
           version += 1
         }
@@ -582,6 +596,7 @@ export const createMarketEngine = ({
     if (destroyed) return
     stopTimer()
     invalidateSnapshotCaches()
+    requestFeedRebuild()
     // MIG-F2-3: keep reset from retaining persisted signals and operation results.
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('signalsBySymbolState')
@@ -598,6 +613,7 @@ export const createMarketEngine = ({
     if (destroyed) return
     stopTimer()
     invalidateSnapshotCaches()
+    requestFeedRebuild()
     sources = { ...DEFAULT_FEEDS, ...nextSources }
     maxCursor = getMaxCursor(sources)
     cursor = 0
@@ -620,6 +636,7 @@ export const createMarketEngine = ({
     const wasCompleted = status === 'completed'
     const useReplaceMode = options.replaceMode !== false
 
+    requestFeedRebuild()
     sources = mergeSources(sources, nextSources, useReplaceMode)
     invalidateSnapshotCaches()
     maxCursor = getMaxCursor(sources)
@@ -697,6 +714,13 @@ export const createMarketEngine = ({
       pendingFrame = null
       listeners.clear()
       invalidateSnapshotCaches()
+      snapshot = createEmptySources()
+      Object.keys(feedCache).forEach((feedName) => {
+        feedCache[feedName] = null
+      })
+      sources = createEmptySources()
+      cursor = 0
+      maxCursor = 0
     },
     getSnapshotVersion: () => version,
   }

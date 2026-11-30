@@ -1,5 +1,5 @@
 // operatingData.js
-import { useEffect, useMemo, useRef, useContext } from 'react'
+import { useEffect, useMemo, useRef, useContext, useState } from 'react'
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics'
 
 // ======================|FUNÇÃO PARA NORMALIZAR OS DADOS DE TENDÊNCIA|====================== //
@@ -38,6 +38,8 @@ const pushBounded = (arr, item) => {
 // ======================|ALGORITIMO DE OPERAÇÕES|====================== //
 export const useOperatingData = (trend) => {
   const { retestPointsStateRef, pontsPartialRef } = useContext(ContextGraphics)
+  const [retestPoints, setRetestPointsState] = useState(retestPointsStateRef.current)
+  const [partialPoints, setPartialPointsState] = useState(pontsPartialRef.current)
 
   // Função auxiliar para converter timestamp em número para comparação
   const parseTimestamp = (time) => {
@@ -63,15 +65,35 @@ export const useOperatingData = (trend) => {
 
 
   useEffect(() => {
-    // dados de classificação simulados 
-    if (!trendGroups || trendGroups.length === 0) return;
+    const activeGroups = trendGroups.filter(({ movements }) => movements?.length > 0)
+    const activeSymbols = new Set(activeGroups.map(({ symbol }) => symbol))
+
+    Object.keys(retestHistoryRef.current).forEach((symbol) => {
+      if (!activeSymbols.has(symbol)) delete retestHistoryRef.current[symbol]
+    })
+    Object.keys(partialHistoryRef.current).forEach((symbol) => {
+      if (!activeSymbols.has(symbol)) delete partialHistoryRef.current[symbol]
+    })
+    Object.keys(symbolStateRef.current).forEach((symbol) => {
+      if (!activeSymbols.has(symbol)) delete symbolStateRef.current[symbol]
+    })
+
+    if (activeGroups.length === 0) {
+      retestHistoryRef.current = {}
+      partialHistoryRef.current = {}
+      symbolStateRef.current = {}
+      useRallyRef.current = false
+      retestPointsStateRef.current = []
+      pontsPartialRef.current = []
+      setRetestPointsState(retestPointsStateRef.current)
+      setPartialPointsState(pontsPartialRef.current)
+      return
+    }
 
     const nextRetestHistory = { ...retestHistoryRef.current };
     const nextPartialHistory = { ...partialHistoryRef.current };
 
-    trendGroups.forEach(({ symbol, movements }) => {
-
-      if (!movements || movements.length === 0) return;
+    activeGroups.forEach(({ symbol, movements }) => {
 
       // ====================== |ESTADO ISOLADO POR SÍMBOLO| ====================== /
       if (!symbolStateRef.current[symbol]) {
@@ -1717,8 +1739,8 @@ export const useOperatingData = (trend) => {
         const pivoBuy = pivotBreak?.closePrice
         const pivoSell = pivotBreak?.closePrice;
 
-        const stopBuy = pivoBuy - (limite * 1.5);
-        const stopSell = pivoSell + (limite * 1.5);
+        const stopBuy = pivoBuy - limite;
+        const stopSell = pivoSell + limite;
 
 
         if (state.lastBreakoutId !== pivotId) {
@@ -1777,8 +1799,8 @@ export const useOperatingData = (trend) => {
         const pivoBuy = pivotRallyReturn?.closePrice;
         const pivoSell = pivotRallyReturn?.closePrice;
 
-        const stopBuy = pivoBuy - (limite * 1.5);
-        const stopSell = pivoSell + (limite * 1.5);
+        const stopBuy = pivoBuy - limite ;
+        const stopSell = pivoSell + limite ;
 
         if (state.lastBreakoutReturnId !== pivotId) {
           state.lastBreakoutReturnId = pivotId;
@@ -1932,10 +1954,12 @@ export const useOperatingData = (trend) => {
 
     // Fluxo de parciais 
     pontsPartialRef.current = toOperationsArray(nextPartialHistory);
+    setRetestPointsState(retestPointsStateRef.current)
+    setPartialPointsState(pontsPartialRef.current)
 
   }, [trendGroups]);
 
-  return { retestPointsStateRef, pontsPartialRef };
+  return { retestPointsStateRef, pontsPartialRef, retestPoints, partialPoints };
 }
 
 

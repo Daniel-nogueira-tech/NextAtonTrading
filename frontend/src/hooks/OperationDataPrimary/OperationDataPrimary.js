@@ -1,5 +1,5 @@
 // operatingData.js
-import { useEffect, useMemo, useRef, useContext } from 'react'
+import { useEffect, useMemo, useRef, useContext, useState } from 'react'
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics'
 
 // ======================|FUNÇÃO PARA NORMALIZAR OS DADOS DE TENDÊNCIA|====================== //
@@ -38,6 +38,7 @@ const pushBounded = (arr, item) => {
 // ======================|ALGORITIMO DE OPERAÇÕES|====================== //
 export const useOperatingDataPrimary = (trend) => {
   const { retestPointsStatePrimaryRef } = useContext(ContextGraphics)
+  const [retestPoints, setRetestPointsState] = useState(retestPointsStatePrimaryRef.current)
 
   // Função auxiliar para converter timestamp em número para comparação
   const parseTimestamp = (time) => {
@@ -62,14 +63,28 @@ export const useOperatingDataPrimary = (trend) => {
 
 
   useEffect(() => {
-    // dados de classificação simulados 
-    if (!trendGroups || trendGroups.length === 0) return;
+    const activeGroups = trendGroups.filter(({ movements }) => movements?.length > 0)
+    const activeSymbols = new Set(activeGroups.map(({ symbol }) => symbol))
+
+    Object.keys(retestHistoryRef.current).forEach((symbol) => {
+      if (!activeSymbols.has(symbol)) delete retestHistoryRef.current[symbol]
+    })
+    Object.keys(symbolStateRef.current).forEach((symbol) => {
+      if (!activeSymbols.has(symbol)) delete symbolStateRef.current[symbol]
+    })
+
+    if (activeGroups.length === 0) {
+      retestHistoryRef.current = {}
+      symbolStateRef.current = {}
+      useRallyRef.current = false
+      retestPointsStatePrimaryRef.current = []
+      setRetestPointsState(retestPointsStatePrimaryRef.current)
+      return
+    }
 
     const nextRetestHistory = { ...retestHistoryRef.current };
 
-    trendGroups.forEach(({ symbol, movements }) => {
-
-      if (!movements || movements.length === 0) return;
+    activeGroups.forEach(({ symbol, movements }) => {
 
       // ====================== |ESTADO ISOLADO POR SÍMBOLO| ====================== /
       if (!symbolStateRef.current[symbol]) {
@@ -1671,11 +1686,12 @@ export const useOperatingDataPrimary = (trend) => {
 
     // Fluxo de retestes
     retestPointsStatePrimaryRef.current = toOperationsArray(nextRetestHistory);
+    setRetestPointsState(retestPointsStatePrimaryRef.current)
 
 
   }, [trendGroups]);
 
-  return { retestPointsStatePrimaryRef };
+  return { retestPointsStatePrimaryRef, retestPoints };
 }
 
 

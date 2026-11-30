@@ -151,6 +151,23 @@ export const ContextGraphicsProvider = ({ children }) => {
         initialSpeed: mode === 'simulation' ? 500 : 50,
         maxSnapshotPoints: 500,
     }));
+    const [simulationResetVersion, setSimulationResetVersion] = React.useState(0);
+    const resetSimulationState = React.useCallback(() => {
+        vpprDataRef.current = [];
+        retestPointsStateRef.current = [];
+        pontsPartialRef.current = [];
+        retestPointsStatePrimaryRef.current = [];
+        amrsiDataRef.current = [];
+        schrodingerDataRef.current = [];
+        setSignalsBySymbolState({});
+        setResultOperations(null);
+        setButtonOperation({ buy: false, sell: false, exit: false });
+        setOrderStop('');
+        setOrderTakeProfit('');
+        ['signalsBySymbolState', 'resultOperations', 'flagsBySymbol']
+            .forEach(key => localStorage.removeItem(key));
+        setSimulationResetVersion(version => version + 1);
+    }, []);
     const marketEngineMountedRef = useRef(false);
     React.useEffect(() => {
         marketEngineMountedRef.current = true;
@@ -250,7 +267,8 @@ export const ContextGraphicsProvider = ({ children }) => {
                 "dateStart": dateStart,
                 "dateEnd": dateEnd
             })
-            await marketData()
+            const loaded = await marketData()
+            if (loaded) resetSimulationState()
             setLoading(true)
         } catch (error) {
             console.error('Error fetching Simulation:', error)
@@ -341,8 +359,10 @@ export const ContextGraphicsProvider = ({ children }) => {
                 const loadOptions = { autoStart: mode === 'real' };
                 marketEngine.loadSources(nextSources, loadOptions);
             }
+            return true;
         } catch (error) {
             console.error("Erro ao carregar dados", error)
+            return false;
         }
     };
 
@@ -598,6 +618,8 @@ export const ContextGraphicsProvider = ({ children }) => {
         // Indicadores simulação
         // Simulação
         dateToSimulation,
+        simulationResetVersion,
+        resetSimulationState,
         // Carregamento
         download,
         setDownload,

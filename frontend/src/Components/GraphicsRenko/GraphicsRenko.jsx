@@ -952,6 +952,7 @@ const SimulationControls = React.memo(({ loading, mode, setLoading }) => {
   const speed = useEngineSpeed()
   const step = useEngineStep()
   const controls = useEngineControls()
+  const { resetSimulationState } = React.useContext(ContextGraphics)
   const isRunning = status === 'running'
   const currentSpeed = Number(speed) || DEFAULT_ENGINE_SPEED
 
@@ -994,7 +995,10 @@ const SimulationControls = React.memo(({ loading, mode, setLoading }) => {
       <button
         id="button-reset"
         type="button"
-        onClick={controls.reset}
+        onClick={() => {
+          controls.reset()
+          resetSimulationState()
+        }}
         title="Reset"
       >
         Reset
@@ -1078,7 +1082,8 @@ const GraphicsRenko = () => {
     setIsTrend,
     dates,
     setDates,
-    resultOperations
+    resultOperations,
+    simulationResetVersion
   } = React.useContext(ContextGraphics)
   const chartContainerRef = React.useRef(null);
   const chartRef = React.useRef(null);
@@ -1110,6 +1115,7 @@ const GraphicsRenko = () => {
   const activeAnalysisToolRef = React.useRef(activeAnalysisTool);
   const analysisDraftRef = React.useRef(null);
   const analysisDragRef = React.useRef(null);
+  const lastSimulationResetVersionRef = React.useRef(simulationResetVersion)
   const [dateErro, setDateErro] = React.useState(null);
   const [isIndicatorPanelVisible, setIsIndicatorPanelVisible] = React.useState(true);
   const [isOrderTicketOpen, setIsOrderTicketOpen] = React.useState(false);
@@ -1121,6 +1127,21 @@ const GraphicsRenko = () => {
   React.useEffect(() => {
     activeAnalysisToolRef.current = activeAnalysisTool
   }, [activeAnalysisTool])
+
+  React.useEffect(() => {
+    if (lastSimulationResetVersionRef.current === simulationResetVersion) return
+    lastSimulationResetVersionRef.current = simulationResetVersion
+    analysisDraftRef.current = null
+    analysisDragRef.current = null
+    selectedAnalysisDrawingRef.current = null
+    signalChartTimeCacheRef.current = new WeakMap()
+    setActiveAnalysisTool('cursor')
+    activeAnalysisToolRef.current = 'cursor'
+    setAnalysisDrawings([])
+    setAnalysisDraft(null)
+    setAnalysisPreview(null)
+    setSelectedAnalysisDrawing(null)
+  }, [simulationResetVersion])
 
   React.useEffect(() => {
     const getChartPoint = (event) => {
@@ -1240,11 +1261,26 @@ const GraphicsRenko = () => {
   }, [analysisDrawings])
 
   //===================/ Chama os hooks /===================//
-  useOperatingData(trend);
-  const { retestPointsStatePrimaryRef } = useOperatingDataPrimary(trendPrimary);
-  const { vpprDataRef } = useVpprData(vppr);
-  const { amrsiDataRef } = useAmrsiData(rsi);
+  const { retestPoints, partialPoints } = useOperatingData(trend);
+  const { retestPoints: primaryRetestPoints } = useOperatingDataPrimary(trendPrimary);
+  const { vpprSignals } = useVpprData(vppr);
+  const { amrsiSignals } = useAmrsiData(rsi);
   const { indicatorsBySymbol: schrodingerIndicatorsBySymbol } = useSchrodingerData(schrodinger);
+  const operatingIndicators = React.useMemo(() => ({
+    retestPoints,
+    partialPoints,
+    primaryRetestPoints,
+    vpprSignals,
+    amrsiSignals,
+    schrodingerIndicatorsBySymbol,
+  }), [
+    retestPoints,
+    partialPoints,
+    primaryRetestPoints,
+    vpprSignals,
+    amrsiSignals,
+    schrodingerIndicatorsBySymbol,
+  ]);
   const {
     signalsBySymbol,
     price: operatingPrices,
@@ -1259,7 +1295,7 @@ const GraphicsRenko = () => {
     getLastTrendPrimaryBySymbol,
     getLastVpprBySymbol,
     getLastAmrsiBySymbol
-  } = useOperatingInputs(isAutomaticExecutionEnabled, schrodingerIndicatorsBySymbol);
+  } = useOperatingInputs(isAutomaticExecutionEnabled, operatingIndicators);
 
   const handleOpenOrderTicket = React.useCallback((side) => {
     const symbolSignals = signalsBySymbol?.[activeSymbol] || [];

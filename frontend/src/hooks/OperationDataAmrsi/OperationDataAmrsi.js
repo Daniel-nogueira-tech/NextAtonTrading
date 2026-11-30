@@ -101,6 +101,7 @@ const getPriceAtSignalTime = (series, signalTime) => {
 
 export const useAmrsiData = (rsi) => {
     const { amrsiDataRef } = useContext(ContextGraphics)
+    const [amrsiSignals, setAmrsiSignals] = useState(amrsiDataRef.current)
     // MIGR-F4: read prices from the external engine because they are no longer in ContextGraphics.
     const fullPrice = useEngineFeed('fullPrice')
 
@@ -112,13 +113,28 @@ export const useAmrsiData = (rsi) => {
     const fullPriceSeries = useMemo(() => getSymbolPriceSeries(fullPrice), [fullPrice]);
 
     useEffect(() => {
-        if (!amrsiGroups?.length) return;
+        const activeGroups = amrsiGroups.filter(({ result }) => result?.length > 0);
+        const activeSymbols = new Set(activeGroups.map(({ symbol }) => symbol));
+
+        [amrsiHistoryRef.current, symbolsStateRef.current, lastTimestampRef.current]
+            .forEach((stateBySymbol) => {
+                Object.keys(stateBySymbol).forEach((symbol) => {
+                    if (!activeSymbols.has(symbol)) delete stateBySymbol[symbol];
+                });
+            });
+
+        if (activeGroups.length === 0) {
+            amrsiHistoryRef.current = {};
+            symbolsStateRef.current = {};
+            lastTimestampRef.current = {};
+            amrsiDataRef.current = [];
+            setAmrsiSignals(amrsiDataRef.current);
+            return;
+        }
 
         const nextAmrsiHistory = { ...amrsiHistoryRef.current };
 
-        amrsiGroups.forEach(({ symbol, result }) => {
-            if (!result?.length) return;
-
+        activeGroups.forEach(({ symbol, result }) => {
             // Filtrar apenas novos itens usando tempo normalizado
             const lastTime = lastTimestampRef.current[symbol] || 0;
             const newItems = result
@@ -229,8 +245,9 @@ export const useAmrsiData = (rsi) => {
         }));
 
         amrsiDataRef.current = signalsArray;
+        setAmrsiSignals(signalsArray);
 
     }, [amrsiGroups]);
 
-    return { amrsiDataRef };
+    return { amrsiDataRef, amrsiSignals };
 };

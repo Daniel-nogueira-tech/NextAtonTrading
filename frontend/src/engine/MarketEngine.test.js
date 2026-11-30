@@ -125,6 +125,42 @@ test('reset returns playback to the beginning without discarding loaded sources'
   assert.equal(engine.getFeed('fullPrice')[0].prices.length, 0)
 })
 
+test('reset publishes empty indicator feeds before playback restarts', async () => {
+  const engine = createEngine({ initialSpeed: 10 })
+  const time = 1700000000
+  engine.loadSources({
+    ...sampleSources(3),
+    trend: [{
+      symbol: 'BTCUSDT',
+      movements: [{ time, tipo: 'Tendência Alta (compra)' }],
+    }],
+    trendPrimary: [{
+      symbol: 'BTCUSDT',
+      movements: [{ time, tipo: 'Tendência Alta (compra)' }],
+    }],
+    vppr: [{
+      symbol: 'BTCUSDT',
+      result: [{ time, vppr: 1, vppr_ema: 0.5 }],
+    }],
+  })
+
+  const firstTick = pauseAtCursor(engine, 1)
+  engine.play()
+  await firstTick
+  await waitForPublish()
+  assert.equal(engine.getFeed('rsi')[0].result.length, 1)
+  assert.equal(engine.getFeed('trend')[0].movements.length, 1)
+  assert.equal(engine.getFeed('vppr')[0].result.length, 1)
+
+  engine.reset()
+  await waitForPublish()
+
+  assert.equal(engine.getFeed('rsi')[0].result.length, 0)
+  assert.equal(engine.getFeed('trend')[0].movements.length, 0)
+  assert.equal(engine.getFeed('trendPrimary')[0].movements.length, 0)
+  assert.equal(engine.getFeed('vppr')[0].result.length, 0)
+})
+
 test('reset clears persisted signal and operation state', () => {
   const engine = createEngine()
   const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -281,6 +317,44 @@ test('updateSources merges timestamped series when replaceMode is false', async 
     engine.getSnapshot().fullPrice[0].prices.map(point => point.close),
     [10, 99, 12],
   )
+})
+
+test('updateSources publishes replacement data even when symbol and timestamps are unchanged', async () => {
+  const engine = createEngine({ initialSpeed: 10 })
+  const times = [1700000000, 1700000001]
+  engine.loadSources({
+    fullPrice: [{
+      symbol: 'BTCUSDT',
+      prices: times.map((time, index) => ({ time, close: index + 10 })),
+    }],
+  })
+  engine.setStep(2)
+  const completed = waitForStatus(engine, 'completed')
+  engine.play()
+  await completed
+  await waitForPublish()
+
+  engine.updateSources({
+    fullPrice: [{
+      symbol: 'BTCUSDT',
+      prices: times.map((time, index) => ({ time, close: index + 100 })),
+    }],
+  })
+  await waitForPublish()
+
+  assert.deepEqual(
+    engine.getFeed('fullPrice')[0].prices.map(point => point.close),
+    [100, 101],
+  )
+})
+
+test('destroy releases published feed and snapshot references', () => {
+  const engine = createEngine()
+  engine.loadSources(sampleSources())
+  engine.destroy()
+
+  assert.equal(engine.getFeed('fullPrice'), null)
+  assert.equal(engine.getSnapshot().fullPrice, null)
 })
 
 test('keeps an unchanged feed reference when another cursor step adds no feed data', async () => {

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics';
 
 const normalizeVpprData = (vppr) => {
@@ -25,6 +25,7 @@ const normalizeVpprData = (vppr) => {
 
 export const useVpprData = (vppr) => {
     const { vpprDataRef } = useContext(ContextGraphics)
+    const [vpprSignals, setVpprSignals] = useState(vpprDataRef.current)
 
     const vpprHistoryRef = useRef({});
     const symbolsStateRef = useRef({});
@@ -33,13 +34,28 @@ export const useVpprData = (vppr) => {
     const vpprGroups = useMemo(() => normalizeVpprData(vppr), [vppr]);
 
     useEffect(() => {
-        if (!vpprGroups?.length) return;
+        const activeGroups = vpprGroups.filter(({ result }) => result?.length > 0);
+        const activeSymbols = new Set(activeGroups.map(({ symbol }) => symbol));
+
+        [vpprHistoryRef.current, symbolsStateRef.current, lastTimestampRef.current]
+            .forEach((stateBySymbol) => {
+                Object.keys(stateBySymbol).forEach((symbol) => {
+                    if (!activeSymbols.has(symbol)) delete stateBySymbol[symbol];
+                });
+            });
+
+        if (activeGroups.length === 0) {
+            vpprHistoryRef.current = {};
+            symbolsStateRef.current = {};
+            lastTimestampRef.current = {};
+            vpprDataRef.current = [];
+            setVpprSignals(vpprDataRef.current);
+            return;
+        }
 
         const nextVpprHistory = { ...vpprHistoryRef.current };
 
-        vpprGroups.forEach(({ symbol, result }) => {
-            if (!result?.length) return;
-
+        activeGroups.forEach(({ symbol, result }) => {
             const lastTime = lastTimestampRef.current[symbol] || 0;
             const newItems = result.filter(item => new Date(item.time).getTime() > lastTime);
 
@@ -427,8 +443,9 @@ export const useVpprData = (vppr) => {
         }));
 
         vpprDataRef.current = signalsArray;
+        setVpprSignals(signalsArray);
     }, [vpprGroups]);
 
-    return { vpprDataRef };
+    return { vpprDataRef, vpprSignals };
 };
 
