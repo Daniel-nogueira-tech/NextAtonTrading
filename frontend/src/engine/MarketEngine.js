@@ -376,6 +376,8 @@ export const createMarketEngine = ({
   let destroyed = false
   let timer = null
   let pendingFrame = null
+  // LEAK-FIX-R1: cancel scheduled publication and signal consumers after a reset.
+  let resetCounter = 0
   let snapshotPending = true
   let version = 0
   let sliceCache = new Map()
@@ -595,6 +597,10 @@ export const createMarketEngine = ({
   const reset = () => {
     if (destroyed) return
     stopTimer()
+    // LEAK-FIX-R1: prevent a queued animation frame from retaining stale reset work.
+    cancelFrame(pendingFrame)
+    pendingFrame = null
+    resetCounter += 1
     invalidateSnapshotCaches()
     requestFeedRebuild()
     // MIG-F2-3: keep reset from retaining persisted signals and operation results.
@@ -699,6 +705,8 @@ export const createMarketEngine = ({
     getSpeed: () => speed,
     getStep: () => step,
     getMaxCursor: () => maxCursor,
+    // LEAK-FIX-R1: expose reset generation to subscribers that clear their retained state.
+    getResetCounter: () => resetCounter,
     play,
     pause,
     reset,

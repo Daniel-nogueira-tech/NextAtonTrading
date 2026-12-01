@@ -355,7 +355,7 @@ const AnalysisDrawingOverlay = React.memo(({
                     stroke="#fff"
                     strokeWidth="1.5"
                   />
-                  
+
                 </g>
               </svg>
               <text
@@ -681,6 +681,12 @@ const hasInvalidDateRange = (range) => {
 
 // MIG-F2: memoize indicator charts so unrelated legacy-context ticks don't rerender them.
 const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) => {
+  // LEAK-FIX-R7: temporary lifecycle logs show whether resets remount indicator charts.
+  React.useEffect(() => {
+    console.log('[MOUNT]', 'IndicatorChart ' + title)
+    return () => console.log('[UNMOUNT]', 'IndicatorChart ' + title)
+  }, [])
+
   const containerRef = React.useRef(null)
   const chartRef = React.useRef(null)
   const popupRef = React.useRef(null)
@@ -688,7 +694,8 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
   const seriesMetaMapRef = React.useRef(new Map())
   const hadVisibleSeriesRef = React.useRef(false)
   const lastResetKeyRef = React.useRef(resetKey)
-  const [popupWindow, setPopupWindow] = React.useState(null)
+  const popupWindowRef = React.useRef(null)
+  const [, forceUpdate] = React.useReducer(x => x + 1, 0)
 
   const visibleSeries = React.useMemo(() => {
     return series.filter(item => item.data.length > 0)
@@ -703,9 +710,9 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
   const visibleSeriesRef = React.useRef(visibleSeries)
 
   const restoreToPanel = () => {
-    popupRef.current?.close()
-    popupRef.current = null
-    setPopupWindow(null)
+    popupWindowRef.current?.close()
+    popupWindowRef.current = null
+    forceUpdate()
   }
 
   const openInWindow = () => {
@@ -740,22 +747,26 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
       }
     })
 
-    popupRef.current = indicatorWindow
-    setPopupWindow(indicatorWindow)
+    popupWindowRef.current = indicatorWindow
+    forceUpdate()
   }
 
   React.useEffect(() => {
-    if (!popupWindow) return undefined
+    if (!popupWindowRef.current) return undefined
 
     const checkWindowClosed = window.setInterval(() => {
-      if (popupWindow.closed) {
+      if (popupWindowRef.current.closed) {
         popupRef.current = null
-        setPopupWindow(null)
+        forceUpdate()
       }
     }, 500)
 
-    return () => window.clearInterval(checkWindowClosed)
-  }, [popupWindow])
+    return () => {
+      window.clearInterval(checkWindowClosed)
+      // LEAK-FIX-R6: close the detached popup when its observing effect is cleaned up.
+      popupWindowRef.current?.close()
+    }
+  }, [popupWindowRef.current])
 
   React.useEffect(() => {
     return () => popupRef.current?.close()
@@ -796,12 +807,19 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
     })
 
     return () => {
-      chartRef.current?.remove()
+      // LEAK-FIX-R6: release every chart series before removing the chart instance.
+      const chart = chartRef.current
+      if (chart) {
+        seriesMapRef.current.forEach((lineSeries) => {
+          try { chart.removeSeries(lineSeries) } catch { }
+        })
+        seriesMapRef.current.clear()
+        seriesMetaMapRef.current.clear()
+        chart.remove()
+      }
       chartRef.current = null
-      seriesMapRef.current.clear()
-      seriesMetaMapRef.current.clear()
     }
-  }, [popupWindow])
+  }, [popupWindowRef.current])
 
   React.useEffect(() => {
     visibleSeriesRef.current = visibleSeries
@@ -891,7 +909,7 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
     }
 
     hadVisibleSeriesRef.current = currentVisibleSeries.length > 0
-  }, [seriesHash, resetKey, popupWindow])
+  }, [seriesHash, resetKey, popupWindowRef.current])
 
   const indicatorPanel = (
     <div className="graphics-renko__indicator-panel">
@@ -909,9 +927,9 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
           <button
             className="graphics-renko__indicator-window-button"
             type="button"
-            onClick={popupWindow ? restoreToPanel : openInWindow}
+            onClick={popupWindowRef.current ? restoreToPanel : openInWindow}
           >
-            {popupWindow ? 'Voltar ao painel' : 'Abrir em janela'}
+            {popupWindowRef.current ? 'Voltar ao painel' : 'Abrir em janela'}
           </button>
         </div>
       </div>
@@ -925,7 +943,7 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
     </div>
   )
 
-  if (!popupWindow) return indicatorPanel
+  if (!popupWindowRef.current) return indicatorPanel
 
   return (
     <>
@@ -939,7 +957,7 @@ const IndicatorChart = React.memo(({ title, emptyMessage, series, resetKey }) =>
           Trazer de volta
         </button>
       </div>
-      {createPortal(indicatorPanel, popupWindow.document.body)}
+      {createPortal(indicatorPanel, popupWindowRef.current.document.body)}
     </>
   )
 })
@@ -1056,6 +1074,12 @@ const SimulationControls = React.memo(({ loading, mode, setLoading }) => {
 })
 
 const GraphicsRenko = () => {
+  // LEAK-FIX-R7: temporary lifecycle logs show whether resets remount the graphics tree.
+  React.useEffect(() => {
+    console.log('[MOUNT]', 'GraphicsRenko')
+    return () => console.log('[UNMOUNT]', 'GraphicsRenko')
+  }, [])
+
   // MIG-F3: market feeds are read directly from the external engine rather than the legacy context.
   const trend = useEngineFeed('trend')
   const trendPrimary = useEngineFeed('trendPrimary')
@@ -2166,9 +2190,9 @@ const GraphicsRenko = () => {
             >
               {isIndicatorPanelVisible ? 'Ocultar painel' : 'Mostrar painel'}
             </button>*/}
+            {/* LEAK-FIX-R5: avoid remounting the panel; IndicatorChart resetKey handles chart cleanup. */}
             {isIndicatorPanelVisible && (
               <IndicatorPanel
-                key={activeSymbol}
                 id="graphics-renko-indicator-panel"
                 activeSymbol={activeSymbol}
                 trend={trend}

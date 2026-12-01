@@ -44,6 +44,14 @@ export const useEngineStatus = () => useEngineValue(getStatus)
 export const useEngineSpeed = () => useEngineValue(getSpeed)
 export const useEngineStep = () => useEngineValue(getStep)
 export const useEngineMaxCursor = () => useEngineValue(getMaxCursor)
+// LEAK-FIX-R2: subscribe consumers to the engine reset generation for reset-specific cleanup.
+export const useEngineResetCounter = () => {
+  const engine = useMarketEngine()
+  return React.useSyncExternalStore(
+    engine.subscribe,
+    () => engine.getResetCounter(),
+  )
+}
 
 // MIG-F1: controls are memoized so consumers can retain stable action references.
 export const useEngineControls = () => {

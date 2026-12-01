@@ -1,11 +1,24 @@
 import React from 'react';
 import axios from 'axios';
 import { createMarketEngine } from '../engine/MarketEngine.js';
-import { MarketEngineProvider } from '../engine/useEngine.js';
+// LEAK-FIX-R4: observe engine resets so context-held operation state is released.
+import { MarketEngineProvider, useEngineResetCounter } from '../engine/useEngine.js';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useRef } from 'react';
 
 export const ContextGraphics = React.createContext(null);
+
+// LEAK-FIX-R4: subscribe to reset changes below MarketEngineProvider, where engine context exists.
+const EngineResetStateCleanup = ({ onReset }) => {
+    const resetCounter = useEngineResetCounter();
+
+    React.useEffect(() => {
+        if (resetCounter === 0) return;
+        onReset();
+    }, [resetCounter, onReset]);
+
+    return null;
+};
 
 const readStoredJson = (key, fallback) => {
     try {
@@ -142,6 +155,13 @@ export const ContextGraphicsProvider = ({ children }) => {
     const [signal, setSignal] = React.useState(() => (
         readStoredJson('signal', {})
     ));
+
+    // LEAK-FIX-R4: clear context-held graphics and operation state when the engine resets.
+    const clearStateOnEngineReset = React.useCallback(() => {
+        setSignalsBySymbolState({});
+        setResultOperations(null);
+        setSignal({});
+    }, []);
 
     // alternar entre dados de tendência primários e secundários
     const [isTrend, setIsTrend] = React.useState(true);
@@ -676,6 +696,7 @@ export const ContextGraphicsProvider = ({ children }) => {
     return (
         <MarketEngineProvider engine={marketEngine}>
             <ContextGraphics.Provider value={contextValue}>
+                <EngineResetStateCleanup onReset={clearStateOnEngineReset} />
                 {children}
             </ContextGraphics.Provider>
         </MarketEngineProvider>

@@ -1,7 +1,8 @@
 // useOperatingInputs.js
 import { useMemo, useEffect, useContext, useRef, useState, useCallback } from 'react';
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics.jsx';
-import { useEngineFeed } from '../../engine/useEngine.js';
+// LEAK-FIX-R3: observe engine resets so retained operating refs are cleared with the chart state.
+import { useEngineFeed, useEngineResetCounter } from '../../engine/useEngine.js';
 import { calculatePositionSize as calculatePositionSizeFromSignals } from '../CalculateOperation/CalculateOperation.js'
 import { parseDecimal } from '../../utils/parseDecimal.js'
 
@@ -77,7 +78,7 @@ const getContextTrendMovements = (trendData, symbol) => {
 
 const getTrendDirection = (type) => {
     const normalizedType = String(type || '').trim().toUpperCase();
-    if (normalizedType.includes(TYPE_RALLY_SELL)) return 'BUY';
+    if (normalizedType.includes(TYPE_RALLY_BUY)) return 'BUY';
     if (normalizedType.includes(TYPE_RALLY_SELL)) return 'SELL';
     return null;
 };
@@ -271,6 +272,8 @@ export const useOperatingInputs = (
     // MIGR-F4: subscribe only to the market feeds used by the signal calculation.
     const trend = useEngineFeed('trend');
     const fullPrice = useEngineFeed('fullPrice');
+    // LEAK-FIX-R3: reset generation triggers cleanup of retained signal and order references.
+    const resetCounter = useEngineResetCounter();
     const {
         sendOperationData: sendOperationDataToContext,
         signalsBySymbolState,
@@ -958,6 +961,21 @@ export const useOperatingInputs = (
     const pendingPartialEntriesRef = useRef(new Set());
     const pendingAutomaticExitsRef = useRef(new Set());
 
+    // LEAK-FIX-R3: release per-run histories and pending order keys after each engine reset.
+    useEffect(() => {
+        if (resetCounter === 0) return;
+        signalsHistoryRef.current = {};
+        flagsBySymbolRef.current = {};
+        pendingExitsRef.current.clear();
+        pendingAutomaticOrdersRef.current.clear();
+        pendingPartialEntriesRef.current.clear();
+        pendingAutomaticExitsRef.current.clear();
+        lastTrendRef.current = {};
+        lastTrendRefPrimary.current = {};
+        lastVpprRef.current = {};
+        lastAmrsiRef.current = {};
+    }, [resetCounter]);
+
     useEffect(() => {
         if (previousSimulationResetVersionRef.current === simulationResetVersion) return;
         previousSimulationResetVersionRef.current = simulationResetVersion;
@@ -1217,8 +1235,8 @@ export const useOperatingInputs = (
 
 
             const isOutsideBand = lastTrendMovement && Number.isFinite(bandLow) && Number.isFinite(bandHigh)
-                ? (!flags.inputExecuted && trendDirection === 'BUY' && currentPrice < bandLow - (lastTrend.limite / 5)) ||
-                (!flags.inputExecuted && trendDirection === 'SELL' && currentPrice > bandHigh + (lastTrend.limite / 5))
+                ? (!flags.inputExecuted && trendDirection === 'BUY' && currentPrice < bandLow - (lastTrend?.limite / 2)) ||
+                (!flags.inputExecuted && trendDirection === 'SELL' && currentPrice > bandHigh + (lastTrend?.limite / 2))
                 : false;
 
             if (isOutsideBand && !isTrendBlocked) {
@@ -1237,14 +1255,18 @@ export const useOperatingInputs = (
                 flags.blockedTrendIdentity = null;
                 return;
             }
-
+            console.log('isTrendBlocked:',isTrendBlocked)
 
             const retestBuyPrice = Number(lastTrend?.buy);
             const buyTriggerPrice = retestBuyPrice;
             const retestSellPrice = Number(lastTrend?.sell);
             const sellTriggerPrice = retestSellPrice;
             const entryStop = Number(lastTrend?.stop);
-
+            // ─── Limita numeros de teste 
+            let entryAttemptKey = {}
+            const recentlyFailed = flags.failedEntries?.[entryAttemptKey];
+            const FAIL_COOLDOWN_MS = 60000; // 1 minuto
+            const isOnCooldown = recentlyFailed && (Date.now() - recentlyFailed) < FAIL_COOLDOWN_MS;
 
             // ─── Condições técnicas (sem clique, sem modo) ─────────────────────────────
             const technicalBuyCondition =
@@ -1326,8 +1348,10 @@ export const useOperatingInputs = (
                 (technicalSellCondition && isAutomaticExecutionEnabled) ||
                 (entryPartialSell && flags.firstEntryExecuted && !partialSellAlreadyExecuted);
 
+
             // ─── Executor comum (manual e automático) ──────────────────────────────────
             const runEntry = async ({ side, stop, price, automatic, isTechnicalEntry, partialEntryIdentity }) => {
+                entryAttemptKey = `${side}:${currentMovementIdentity}`;
                 const symbolKey = symbol;
                 if (pendingAutomaticOrdersRef.current.has(symbolKey)) {
                     console.warn(`⏳ [${symbolKey}] entrada ${side} já em andamento, ignorando`);
@@ -1391,19 +1415,28 @@ export const useOperatingInputs = (
                         currentFlags.lastProcessedMovement = currentMovementIdentity;
                         localStorage.setItem('flagsBySymbol', JSON.stringify(flagsBySymbolRef.current));
                     }
-                    setButtonOperationSafe({ buy: false, sell: false, exit: false });
                 } catch (error) {
-                    console.error(`❌ [${symbolKey}] erro na entrada ${side}:`, error);
+                    if (DEBUG) {
+                        const currentFlags = flagsBySymbolRef.current[symbolKey];
+                        if (currentFlags) {
+                            currentFlags.lastProcessedMovement = currentMovementIdentity;
+                            // registrar a tentativa falha para não repetir
+                            currentFlags.failedEntries = currentFlags.failedEntries || {};
+                            currentFlags.failedEntries[`${side}:${currentMovementIdentity}`] = Date.now();
+                        }
+                        console.error(`❌ [${symbolKey}] erro na entrada ${side}:`, error);
+                    }
                 } finally {
                     clearTimeout(timeoutId);
                     pendingAutomaticOrdersRef.current.delete(symbolKey);
                     if (partialEntryIdentity) {
                         pendingPartialEntriesRef.current.delete(`${symbolKey}:${partialEntryIdentity}`);
                     }
+                    setButtonOperationSafe({ buy: false, sell: false, exit: false })
                 }
             };
 
-            if (conditionBuyManual || conditionBuyAuto) {
+            if (conditionBuyManual || conditionBuyAuto && !isOnCooldown) {
                 runEntry({
                     side: 'buy',
                     stop: Number(entryStop),
@@ -1415,6 +1448,7 @@ export const useOperatingInputs = (
                         : null,
                 });
             }
+
 
             if (conditionSellManual || conditionSellAuto) {
                 runEntry({
@@ -1534,12 +1568,12 @@ export const useOperatingInputs = (
                             flags.isOperation = false;
                         }
 
-                        setButtonOperationSafe({ buy: false, sell: false, exit: false });
                     } catch (error) {
                         console.error(`Erro ao encerrar ${symbol} (${side}, ${reason}):`, error);
                     } finally {
                         flags.confirmationPending = false;
                         pendingAutomaticExitsRef.current.delete(key);
+                        setButtonOperationSafe({ buy: false, sell: false, exit: false });
                     }
                 };
 
