@@ -113,7 +113,7 @@ export const ContextGraphicsProvider = ({ children }) => {
         sell: false,
         exit: false,
     });
-    const[balanceAndRisk, setBalanceAndRisk] = React.useState({
+    const [balanceAndRisk, setBalanceAndRisk] = React.useState({
         balance: '',
         risk: 1
     });
@@ -605,7 +605,10 @@ export const ContextGraphicsProvider = ({ children }) => {
             clearTimeout(refreshTimeout);
         }
     }, [mode]);
-
+    setInterval(() => {
+        performance.clearMeasures();
+        performance.clearMarks();
+    }, 5000);
 
     //Define o valor do contexto a ser fornecido aos componentes filhos
     // MIGR-F4: keep market feeds out of ContextGraphics so only engine subscribers rerender on ticks.
@@ -684,12 +687,12 @@ export const ContextGraphicsProvider = ({ children }) => {
         sendOperationData,
 
         // dados de tamanho da negociação
-         setBalanceAndRisk,
-         balanceAndRisk,
-         orderStop,
-         setOrderStop,
-         orderTakeProfit,
-         setOrderTakeProfit
+        setBalanceAndRisk,
+        balanceAndRisk,
+        orderStop,
+        setOrderStop,
+        orderTakeProfit,
+        setOrderTakeProfit
 
     }
 

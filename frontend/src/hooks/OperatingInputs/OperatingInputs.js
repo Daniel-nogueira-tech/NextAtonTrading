@@ -7,7 +7,7 @@ import { calculatePositionSize as calculatePositionSizeFromSignals } from '../Ca
 import { parseDecimal } from '../../utils/parseDecimal.js'
 
 // MEM-FIX-3: keep verbose signal logs opt-in and disabled in production builds.
-const DEBUG = import.meta.env?.DEV === true
+const DEBUG = import.meta.env?.VITE_DEV === true
     && typeof window !== 'undefined'
     && Boolean(window.__DEBUG_SIGNALS)
 
@@ -65,41 +65,21 @@ const mergeIfChanged = (previous, updates) => {
     return hasChanges ? { ...previous, ...updates } : previous;
 };
 
-const getContextTrendMovements = (trendData, symbol) => {
-    const collection = trendData?.data ?? trendData;
-    const groups = Array.isArray(collection) ? collection : collection ? [collection] : [];
-    const normalizedSymbol = String(symbol || '').trim().toUpperCase();
-    const group = groups.find(item => (
-        String(item?.symbol || '').trim().toUpperCase() === normalizedSymbol
-    )) || (groups.length === 1 ? groups[0] : null);
-    const movements = group?.movements ?? group?.result ?? group?.data;
-    return Array.isArray(movements) ? movements : [];
-};
-
 const getTrendDirection = (type) => {
     const normalizedType = String(type || '').trim().toUpperCase();
-    if (normalizedType.includes(TYPE_RALLY_BUY)) return 'BUY';
-    if (normalizedType.includes(TYPE_RALLY_SELL)) return 'SELL';
+    if (TYPE_RALLY_BUY.some(t => normalizedType.includes(t))) return 'BUY';
+    if (TYPE_RALLY_SELL.some(t => normalizedType.includes(t))) return 'SELL';
     return null;
 };
 
-const getTrendMovementDirection = (movement) => {
-    if (!movement) return null;
+const getIndicatorDirection = (type) => {
+    const normalizedType = String(type || '').trim().toUpperCase();
+    if (!normalizedType || normalizedType.includes('EXIT')) return null;
+    if (normalizedType.includes('BUY')) return 'BUY';
+    if (normalizedType.includes('SELL')) return 'SELL';
 
-    const normalized = String(movement?.tipo || '').trim().toLowerCase();
-    if (normalized.includes('reação') || normalized.includes('reacao')) {
-        return null;
-    }
-
-    const isRally = normalized.includes('rally');
-    const isTrend = normalized.includes('tendência') || normalized.includes('tendencia');
-    if (!isRally && !isTrend) return null;
-
-    if (normalized.includes('alta')) return 'BUY';
-    if (normalized.includes('baixa')) return 'SELL';
-    if (normalized.includes('topo')) return 'SELL';
-    if (normalized.includes('fundo')) return 'SELL';
-
+    if (TYPE_BUY_EXIT.some(t => normalizedType.includes(t))) return 'EXIT_BUY';
+    if (TYPE_SELL_EXIT.some(t => normalizedType.includes(t))) return 'EXIT_SELL';
     return null;
 };
 
@@ -136,16 +116,6 @@ const getOpenEntryIndex = (signals = []) => {
     return entryIndex > exitIndex ? entryIndex : -1;
 };
 
-const getIndicatorDirection = (type) => {
-    const normalizedType = String(type || '').trim().toUpperCase();
-    if (!normalizedType || normalizedType.includes('EXIT')) return null;
-    if (normalizedType.includes('BUY')) return 'BUY';
-    if (normalizedType.includes('SELL')) return 'SELL';
-    if (normalizedType.includes('Reação Natural')) return 'EXIT_REACT';
-    if (normalizedType.includes(TYPE_BUY_EXIT)) return 'EXIT_BUY';
-    if (normalizedType.includes(TYPE_SELL_EXIT)) return 'EXIT_SELL';
-    return null;
-};
 
 const normalizeCollection = (collection, symbolPrefix, keys = ["buy"], dataKey = "result") => {
     if (!collection) return [];
@@ -312,6 +282,7 @@ export const useOperatingInputs = (
         return calculatePositionSizeFromSignals(signal, history, { balance, risk });
     }, [balanceAndRisk]);
 
+    // Funções auxiliares para calcular bandas de tolerância
     const getTrendBandBounds = (trendItem) => {
         if (!trendItem) return { low: NaN, high: NaN };
         const low = Number(trendItem.BandLow ?? (trendItem.pivot != null && trendItem.limite != null ? trendItem.pivot - trendItem.limite / 2 : NaN));
@@ -324,13 +295,6 @@ export const useOperatingInputs = (
         return [trendItem.type, trendItem.time, trendItem.buy, trendItem.sell, trendItem.BandLow, trendItem.BandHigh].join('|');
     };
 
-    const isPriceOutsideBand = (trendItem, closePrice) => {
-        const { low, high } = getTrendBandBounds(trendItem);
-        if (closePrice == null || !Number.isFinite(low) || !Number.isFinite(high)) return false;
-        return closePrice < low || closePrice > high;
-    };
-
-    const isPriceInsideBand = (trendItem, closePrice) => !isPriceOutsideBand(trendItem, closePrice);
 
     // ====================== HOOKS DOS INDICADORES ======================
     const {
@@ -1145,6 +1109,11 @@ export const useOperatingInputs = (
                     lastProcessedMovement: null,
                     firstEntryExecuted: false,
                     processedPartialEntries: [],
+                    blockedSignalIdentity: null,
+                    currentMovementIdentity: null,
+                    blockedSignalDirection: null
+
+
                 };
             }
 
@@ -1164,9 +1133,7 @@ export const useOperatingInputs = (
             const lastPrice = lastPriceArray[lastPriceArray.length - 1];
             const lastPartialEntry = lastPartialEntryArray[lastPartialEntryArray.length - 1];
             const lastTrendReact = lasttrendReactArray[lasttrendReactArray.length - 1];
-            const previousTrendIdentity = getTrendIdentity(lastTrendRef.current[symbol]);
-
-
+           
 
             if (lastTrend) {
                 newLastTrends[symbol] = lastTrend;
@@ -1191,41 +1158,22 @@ export const useOperatingInputs = (
             }
 
 
-
-            const currentTrendIdentity = getTrendIdentity(lastTrend);
             const flags = flagsBySymbolRef.current[symbol];
             const currentPrice = Number(lastPrice?.Fechamento);
             const openPosition = getOpenPosition(signalsHistoryRef.current?.[symbol] || []);
             const primaryDirection = getIndicatorDirection(lastTrendPrimary?.type);
             const vpprDirection = getIndicatorDirection(lastVppr?.vpprTrend);
             const vpprEmaDirection = getIndicatorDirection(lastVppr?.volumeEmaSignal);
-            const amrsiDirection = getIndicatorDirection(lastAmrsi?.type);
-            const reactExit = getIndicatorDirection(lastTrendReact.tipe);
+
 
             let signal = null;
 
             const TYPE_BREAK = ["PIVOT_BREAK_BUY", "PIVOT_BREAK_SELL"];
 
-            if (lastTrend && previousTrendIdentity && previousTrendIdentity !== currentTrendIdentity) {
-                flags.exceededBand = false;
-                flags.blockedTrendIdentity = null;
-            }
+            const trendDirection = getTrendDirection(lastTrend?.type);
 
-            const isTrendBlocked = flags.blockedTrendIdentity === currentTrendIdentity;
-            const { low: bandLow, high: bandHigh } = getTrendBandBounds(lastTrend);
-
-            const trendMovements = getContextTrendMovements(trend, symbol);
-            const lastTrendMovement = trendMovements[trendMovements.length - 1] || null;
-            const trendDirection = getTrendDirection(lastTrend?.type) ??
-                getTrendMovementDirection(lastTrendMovement);
-
-            // Evita repetição de ordens
-            const currentMovementIdentity = [
-                lastTrendMovement?.tipo,
-                lastTrendMovement?.closeTime,
-                lastTrendMovement?.closePrice,
-                lastTrendMovement?.pivot?.index,
-            ].join('|');
+            // Use the classified signal identity so raw, unclassified movements cannot lock it early.
+            const currentMovementIdentity = getTrendIdentity(lastTrend);
 
             const isNewMovement = flags.lastProcessedMovement !== currentMovementIdentity;
 
@@ -1234,20 +1182,42 @@ export const useOperatingInputs = (
             const directionAllowsSell = openDirection !== 'BUY';
 
 
-            const isOutsideBand = lastTrendMovement && Number.isFinite(bandLow) && Number.isFinite(bandHigh)
-                ? (!flags.inputExecuted && trendDirection === 'BUY' && currentPrice < bandLow - (lastTrend?.limite / 2)) ||
-                (!flags.inputExecuted && trendDirection === 'SELL' && currentPrice > bandHigh + (lastTrend?.limite / 2))
-                : false;
+            // ------------------ |Bandas de tolerância isPriceOutsideBand|------------------ //
+            const { low: bandLow, high: bandHigh } = getTrendBandBounds(lastTrend);
 
-            if (isOutsideBand && !isTrendBlocked) {
+            // ─── Bloqueio "pegajoso" por identidade de sinal ────────────────────────────
+            // Se o preço sair da banda NESTE sinal, o sinal inteiro é descartado.
+            // O bloqueio persiste até surgir uma nova identidade de sinal.
+
+            const isPriceOutsideBandNow =
+                Number.isFinite(bandLow) &&
+                Number.isFinite(bandHigh) &&
+                Number.isFinite(currentPrice) &&
+                (trendDirection === 'BUY'
+                    ? currentPrice < bandLow
+                    : trendDirection === 'SELL'
+                        ? currentPrice > bandHigh
+                        : false);
+
+            // Se é um novo sinal, limpa o latch anterior
+            if (flags.blockedSignalIdentity && flags.blockedSignalIdentity !== currentMovementIdentity) {
+                console.log('🔓 destravou sinal:', symbol, flags.blockedSignalIdentity, '->', currentMovementIdentity);
+                flags.blockedSignalIdentity = null;
+                flags.blockedSignalDirection = null;
+                flags.exceededBand = false;
+            }
+
+            // Se o preço está fora da banda neste sinal, trava o sinal inteiro
+            if (isPriceOutsideBandNow) {
+                flags.blockedSignalIdentity = currentMovementIdentity;
+                flags.blockedSignalDirection = trendDirection;
                 flags.exceededBand = true;
-                flags.blockedTrendIdentity = currentTrendIdentity;
-                return;
+                console.log('🔒 travou sinal:', symbol, currentMovementIdentity, trendDirection);
             }
 
-            if (isTrendBlocked) {
-                return;
-            }
+            // Sinal bloqueado = estamos no mesmo sinal que foi marcado como fora da banda
+            const isSignalBlocked = flags.blockedSignalIdentity === currentMovementIdentity;
+
 
             if (!flags.isOperation && flags.inputExecuted && TYPE_BREAK.includes(lastTrend?.type)) {
                 flags.exceededBand = false;
@@ -1255,26 +1225,28 @@ export const useOperatingInputs = (
                 flags.blockedTrendIdentity = null;
                 return;
             }
-            console.log('isTrendBlocked:',isTrendBlocked)
+
 
             const retestBuyPrice = Number(lastTrend?.buy);
             const buyTriggerPrice = retestBuyPrice;
             const retestSellPrice = Number(lastTrend?.sell);
             const sellTriggerPrice = retestSellPrice;
             const entryStop = Number(lastTrend?.stop);
+
             // ─── Limita numeros de teste 
             let entryAttemptKey = {}
             const recentlyFailed = flags.failedEntries?.[entryAttemptKey];
             const FAIL_COOLDOWN_MS = 60000; // 1 minuto
             const isOnCooldown = recentlyFailed && (Date.now() - recentlyFailed) < FAIL_COOLDOWN_MS;
 
+
             // ─── Condições técnicas (sem clique, sem modo) ─────────────────────────────
             const technicalBuyCondition =
-                !isTrendBlocked &&
+                !isSignalBlocked &&
                 hasValidTradingFunds &&
                 isNewMovement &&
                 directionAllowsBuy &&
-                flags.numberEntries <= 5 &&
+                flags.numberEntries < 5 &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(buyTriggerPrice) &&
                 Number.isFinite(entryStop) &&
@@ -1286,15 +1258,15 @@ export const useOperatingInputs = (
                 !TYPE_BUY_EXIT.includes(lastTrend?.type)
 
             const technicalSellCondition =
-                !isTrendBlocked &&
+                !isSignalBlocked &&
                 hasValidTradingFunds &&
                 isNewMovement &&
                 directionAllowsSell &&
-                flags.numberEntries <= 5 &&
+                flags.numberEntries < 5 &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(sellTriggerPrice) &&
                 Number.isFinite(entryStop) &&
-                //primaryDirection === 'SELL' &&
+                // primaryDirection === 'SELL' &&
                 lastSchrodinger?.evolution?.psiSell >= 0.57 &&
                 TYPE_RALLY_SELL.includes(lastTrend?.type) &&
                 entryStop > currentPrice &&
@@ -1347,7 +1319,6 @@ export const useOperatingInputs = (
             const conditionSellAuto =
                 (technicalSellCondition && isAutomaticExecutionEnabled) ||
                 (entryPartialSell && flags.firstEntryExecuted && !partialSellAlreadyExecuted);
-
 
             // ─── Executor comum (manual e automático) ──────────────────────────────────
             const runEntry = async ({ side, stop, price, automatic, isTechnicalEntry, partialEntryIdentity }) => {

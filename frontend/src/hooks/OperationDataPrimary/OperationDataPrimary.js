@@ -29,7 +29,7 @@ const normalizeTrendGroups = (trend) => {
 }
 
 // limita o tamanho dos arrays de estado para evitar crescimento indefinido
-const MAX_HISTORY = 500
+const MAX_HISTORY = 10
 const pushBounded = (arr, item) => {
   arr.push(item)
   if (arr.length > MAX_HISTORY) arr.splice(0, arr.length - MAX_HISTORY)
@@ -1312,7 +1312,7 @@ export const useOperatingDataPrimary = (trend) => {
       // ======================|SAÍDA DE TENDÊNCIA|====================== //
       if (TrendPivot && naturalRally && (canExecuteRally || state.executeTrendRally || state.executeEntrieRally || state.executeEntrieRallyReverse || state.executeEntrieRallySec || state.executeEntrieRallySec2 || state.executeEntrieRallySecException)) {
         const limite = TrendPivot?.limite;
-        const tolerance = limite / 4;
+        const tolerance = limite / 5;
         const high = TrendPivot?.closePrice + tolerance;
         const low = TrendPivot?.closePrice - tolerance;
         const sellExit = TrendPivot?.closePrice - limite / 2;
@@ -1378,7 +1378,7 @@ export const useOperatingDataPrimary = (trend) => {
       // ======================|SAÍDA REAÇÃO SECUNDÁRIA|====================== //
       if (pivoRallySecExit && rallySecundaria && canExecuteRallySec && state.executeEntrieRallySec) {
         const limite = pivoRallySecExit.limite;
-        const tolerance = limite / 3;
+        const tolerance = limite / 5;
         const high = pivoRallySecExit.closePrice + tolerance;
         const low = pivoRallySecExit.closePrice - tolerance;
 
@@ -1440,7 +1440,7 @@ export const useOperatingDataPrimary = (trend) => {
       // ======================|SAÍDA REAÇÃO SECUNDÁRIA COM UM RALLY NATURAL|====================== //
       if (pivoRallySecExit && naturalRally && canExecuteRally && state.executeEntrieRallySec) {
         const limite = pivoRallySecExit?.limite;
-        const tolerance = limite / 3;
+        const tolerance = limite / 5;
         const high = pivoRallySecExit.closePrice + tolerance;
         const low = pivoRallySecExit.closePrice - tolerance;
 
@@ -1502,7 +1502,7 @@ export const useOperatingDataPrimary = (trend) => {
       // ======================|SAÍDA REAÇÃO SECUNDÁRIA 2 EM UMA LATERALIZAÇÃO| ====================== //
       if (rallySecExit && rallySecundaria && canExecuteRallySec && state.executeEntrieRallySec2) {
         const limite = rallySecExit?.limite;
-        const tolerance = limite / 4;
+        const tolerance = limite / 5;
         const high = rallySecExit?.closePrice + tolerance;
         const low = rallySecExit?.closePrice - tolerance;
         const sellExit = rallySecExit?.closePrice - limite / 2;

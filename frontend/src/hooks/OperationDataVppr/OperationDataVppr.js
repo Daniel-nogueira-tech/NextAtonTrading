@@ -396,8 +396,8 @@ export const useVpprData = (vppr) => {
 
                         nextVpprHistory[symbol].push(signalData);
 
-                        if (nextVpprHistory[symbol].length > 30) {
-                            nextVpprHistory[symbol] = nextVpprHistory[symbol].slice(-30);
+                        if (nextVpprHistory[symbol].length > 10) {
+                            nextVpprHistory[symbol] = nextVpprHistory[symbol].slice(-10);
                         }
                     }
 

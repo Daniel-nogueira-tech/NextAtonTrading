@@ -224,9 +224,9 @@ export const useAmrsiData = (rsi) => {
                             ]
                         });
 
-                        // ====================== LIMITE DE 30 ITENS ======================
-                        if (nextAmrsiHistory[symbol].length > 30) {
-                            nextAmrsiHistory[symbol] = nextAmrsiHistory[symbol].slice(-30);
+                        // ====================== LIMITE DE 10 ITENS ======================
+                        if (nextAmrsiHistory[symbol].length > 10) {
+                            nextAmrsiHistory[symbol] = nextAmrsiHistory[symbol].slice(-10);
                         }
                     }
 

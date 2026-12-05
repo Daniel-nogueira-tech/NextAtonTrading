@@ -283,7 +283,7 @@ export const useOperatingData = (trend) => {
         const history = nextPartialHistory[symbol] || [];
         if (history.some(item => item.id === operationId)) return;
 
-        nextPartialHistory[symbol] = [...history, { id: operationId, operation }];
+        nextPartialHistory[symbol] = [...history, { id: operationId, operation }].slice(-10);
       };
 
       // variaveis e constantes de controle
@@ -681,15 +681,18 @@ export const useOperatingData = (trend) => {
         let countTrendEntry = 0
 
         // ---- Flags de contexto ----
-        let ultimoRallyNatural = null   // "rally" | "rallySec"
+        let ultimoMovimentoRelevante = null   // "rally" | "rallySec"
+
+        const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
         // ---- Busca para frente: guarda sempre o mais recente ----
         for (let i = 0; i < movements.length; i++) {
           const movement = movements[i]
-          const type = movement.tipo
+          if (!movement || typeof movement.tipo !== 'string') continue
 
-          // ---- Tendência ----
-          if (type.includes('Tendência')) {
+          const type = norm(movement.tipo)
+
+          if (type === 'tendencia' || type.startsWith('tendencia')) {
             trendEntry = {
               closePrice: movement.closePrice,
               closeTime: movement.closeTime,
@@ -698,12 +701,12 @@ export const useOperatingData = (trend) => {
               index: i
             }
             countTrendEntry++
-            ultimoRallyNatural = 'trendEntry'
+            ultimoMovimentoRelevante = 'trendEntry'
             continue
           }
 
           // ---- Rally Natural ----
-          if (type.includes('Rally Natural')) {
+          if (type.includes('rally natural')) {
             rallyNatural = {
               closePrice: movement.closePrice,
               closeTime: movement.closeTime,
@@ -712,12 +715,12 @@ export const useOperatingData = (trend) => {
               index: i
             }
             countRallyNatural++
-            ultimoRallyNatural = 'rally'
+            ultimoMovimentoRelevante = 'rally'
             continue
           }
 
           // ---- Rally Secundário ----
-          if (type.includes('Rally secundário')) {
+          if (type.includes('rally secundario')) {
             rallySecundario = {
               closePrice: movement.closePrice,
               closeTime: movement.closeTime,
@@ -726,7 +729,7 @@ export const useOperatingData = (trend) => {
               index: i
             }
             countRallySecundario++
-            ultimoRallyNatural = 'rallySec'
+            ultimoMovimentoRelevante = 'rallySec'
             continue
           }
         }
@@ -737,7 +740,7 @@ export const useOperatingData = (trend) => {
           rallySecundario,         // último Rally Secundário (ou null)
           countRallyNatural,
           countRallySecundario,
-          ultimoRallyNatural,    // "rally" | "rallySec" | null
+          ultimoMovimentoRelevante,    // "rally" | "rallySec" | null
         }
       }
 
@@ -896,6 +899,7 @@ export const useOperatingData = (trend) => {
           state.lastTrendEntry = trendEntry
         }
       }
+      console.log('>>>>>>>>>>>a', trendEntry)
 
       // ======================|PEGA OS PONTOS DE PIVÔ|====================== //
       // **Reteste último Pivo em uma tendência 
@@ -1483,7 +1487,7 @@ export const useOperatingData = (trend) => {
       // ======================|SAÍDA DE TENDÊNCIA|====================== //
       if (TrendPivot && naturalRally && (canExecuteRally || state.executeTrendRally || state.executeEntrieRally || state.executeEntrieRallyReverse || state.executeEntrieRallySec || state.executeEntrieRallySec2 || state.executeEntrieRallySecException)) {
         const limite = TrendPivot?.limite;
-        const tolerance = limite / 4;
+        const tolerance = limite / 5;
         const high = TrendPivot?.closePrice + tolerance;
         const low = TrendPivot?.closePrice - tolerance;
         const sellExit = TrendPivot?.closePrice - limite / 2;
@@ -1549,7 +1553,7 @@ export const useOperatingData = (trend) => {
       // ======================|SAÍDA REAÇÃO SECUNDÁRIA|====================== //
       if (pivoRallySecExit && rallySecundaria && canExecuteRallySec && state.executeEntrieRallySec) {
         const limite = pivoRallySecExit.limite;
-        const tolerance = limite / 3;
+        const tolerance = limite / 5;
         const high = pivoRallySecExit.closePrice + tolerance;
         const low = pivoRallySecExit.closePrice - tolerance;
 
@@ -1611,7 +1615,7 @@ export const useOperatingData = (trend) => {
       // ======================|SAÍDA REAÇÃO SECUNDÁRIA COM UM RALLY NATURAL|====================== //
       if (pivoRallySecExit && naturalRally && canExecuteRally && state.executeEntrieRallySec) {
         const limite = pivoRallySecExit?.limite;
-        const tolerance = limite / 3;
+        const tolerance = limite / 5;
         const high = pivoRallySecExit.closePrice + tolerance;
         const low = pivoRallySecExit.closePrice - tolerance;
 
@@ -1673,7 +1677,7 @@ export const useOperatingData = (trend) => {
       // ======================|SAÍDA REAÇÃO SECUNDÁRIA 2 EM UMA LATERALIZAÇÃO| ====================== //
       if (rallySecExit && rallySecundaria && canExecuteRallySec && state.executeEntrieRallySec2) {
         const limite = rallySecExit?.limite;
-        const tolerance = limite / 4;
+        const tolerance = limite / 5;
         const high = rallySecExit?.closePrice + tolerance;
         const low = rallySecExit?.closePrice - tolerance;
         const sellExit = rallySecExit?.closePrice - limite / 2;
@@ -1799,8 +1803,8 @@ export const useOperatingData = (trend) => {
         const pivoBuy = pivotRallyReturn?.closePrice;
         const pivoSell = pivotRallyReturn?.closePrice;
 
-        const stopBuy = pivoBuy - limite ;
-        const stopSell = pivoSell + limite ;
+        const stopBuy = pivoBuy - limite;
+        const stopSell = pivoSell + limite;
 
         if (state.lastBreakoutReturnId !== pivotId) {
           state.lastBreakoutReturnId = pivotId;
@@ -1835,10 +1839,13 @@ export const useOperatingData = (trend) => {
       };
 
       // ======================|Entrada em uma Rally parcial|======================//
-      if (state.ultimoRallyNatural) {
-        const timeId = state.ultimoRallyNatural?.closeTime;
-        const price = state.ultimoRallyNatural?.closePrice;
-        const limit = state.ultimoRallyNatural?.limite;
+      if (rallyNatural) {
+        const timeId = rallyNatural?.closeTime;
+        const price = rallyNatural?.closePrice;
+        const limit = rallyNatural?.limite;
+
+        const stopBuy = price - limit
+        const stopSell = price + limit
 
         if (state.lastRallyId !== timeId) {
           state.lastRallyId = timeId;
@@ -1850,6 +1857,7 @@ export const useOperatingData = (trend) => {
               { name: "type", value: "PARTIAL_BUY" },
               { name: "limite", value: limit },
               { name: "partialBuy", value: price },
+              { name: "stop", value: stopBuy },
             ]);
           };
           // 🔴 ROMPIMENTO DE PIVÔ EM UMA VENDA EM UMA RETOMA DE RALLY NATURAL
@@ -1859,17 +1867,21 @@ export const useOperatingData = (trend) => {
               { name: "time", value: timeId },
               { name: "type", value: "PARTIAL_SELL" },
               { name: "limite", value: limit },
-              { name: "partialSell", value: price }
+              { name: "partialSell", value: price },
+              { name: "stop", value: stopSell },
             ]);
           };
         };
       };
 
       // ======================|Entrada em uma RALLY sec parcial|======================//
-      if (state.ultimoRallySecundario) {
-        const timeId = state.ultimoRallySecundario?.closeTime;
-        const price = state.ultimoRallySecundario?.closePrice;
-        const limit = state.ultimoRallySecundario?.limite;
+      if (rallySecundario) {
+        const timeId = rallySecundario?.closeTime;
+        const price = rallySecundario?.closePrice;
+        const limit = rallySecundario?.limite;
+
+        const stopBuy = price - limit
+        const stopSell = price + limit
 
         if (state.lastReacaoSecundariaId !== timeId) {
           state.lastReacaoSecundariaId = timeId;
@@ -1881,6 +1893,7 @@ export const useOperatingData = (trend) => {
               { name: "type", value: "PARTIAL_BUY" },
               { name: "limite", value: limit },
               { name: "partialBuy", value: price },
+              { name: "stop", value: stopBuy },
             ]);
           };
           // 🔴 ROMPIMENTO DE PIVÔ EM UMA VENDA EM UMA RETOMA DE RALLY SEC
@@ -1890,18 +1903,23 @@ export const useOperatingData = (trend) => {
               { name: "time", value: timeId },
               { name: "type", value: "PARTIAL_SELL" },
               { name: "limite", value: limit },
-              { name: "partialSell", value: price }
+              { name: "partialSell", value: price },
+              { name: "stop", value: stopSell },
             ]);
           };
 
         };
       };
 
+
       // ======================|Entrada em uma tendência parcial|======================//
-      if (state.lastTrendEntry) {
-        const timeId = state.lastTrendEntry?.closeTime;
-        const price = state.lastTrendEntry?.closePrice;
-        const limit = state.lastTrendEntry?.limite;
+      if (trendEntry) {
+        const timeId = trendEntry?.closeTime;
+        const price = trendEntry?.closePrice;
+        const limit = trendEntry?.limite;
+
+        const stopBuy = price - limit
+        const stopSell = price + limit
 
         if (state.lastTrendEntryId !== timeId) {
           state.lastTrendEntryId = timeId;
@@ -1913,6 +1931,7 @@ export const useOperatingData = (trend) => {
               { name: "type", value: "TREND_PARTIAL_BUY" },
               { name: "limite", value: limit },
               { name: "partialBuy", value: price },
+              { name: "stop", value: stopBuy },
             ]);
           };
           // 🔴 ROMPIMENTO DE PIVÔ EM UMA VENDA EM UMA RETOMA DE RALLY NATURAL
@@ -1922,7 +1941,8 @@ export const useOperatingData = (trend) => {
               { name: "time", value: timeId },
               { name: "type", value: "TREND_PARTIAL_SELL" },
               { name: "limite", value: limit },
-              { name: "partialSell", value: price }
+              { name: "partialSell", value: price },
+              { name: "stop", value: stopSell },
             ]);
           };
         };
@@ -1956,6 +1976,7 @@ export const useOperatingData = (trend) => {
     pontsPartialRef.current = toOperationsArray(nextPartialHistory);
     setRetestPointsState(retestPointsStateRef.current)
     setPartialPointsState(pontsPartialRef.current)
+    console.log('pontsPartialRef', pontsPartialRef.current)
 
   }, [trendGroups]);
 
