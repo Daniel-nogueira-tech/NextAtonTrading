@@ -31,12 +31,16 @@ const TYPE_RALLY_SELL = [
 
 ]
 const ENTRY_PARTIAL_BUY = [
-    'PARTIAL_BUY',
-    'TREND_PARTIAL_BUY'
+    'PARTIAL_BUY'
 ]
 const ENTRY_PARTIAL_SELL = [
-    'PARTIAL_SELL',
+    'PARTIAL_SELL'
+]
+const ENTRY_PARTIAL_SELL_TREND = [
     'TREND_PARTIAL_SELL'
+]
+const ENTRY_PARTIAL_BUY_TREND = [
+    'TREND_PARTIAL_BUY'
 ]
 const REACT_EXIT = [
     'Reação Natural'
@@ -99,6 +103,7 @@ const getOpenPosition = (signals = []) => {
     }
     return activeEntry;
 };
+
 
 const getOpenEntryIndex = (signals = []) => {
     const entryIndex = signals.reduce((latestIndex, signal, index) => (
@@ -312,7 +317,7 @@ export const useOperatingInputs = (
     );
 
     const partialEntry = useMemo(
-        () => normalizeCollection(partialPoints, "PARTIAL", ["type", "time", "partialBuy", "partialSell"]),
+        () => normalizeCollection(partialPoints, "PARTIAL", ["type", "time", "partialBuy", "partialSell","stop"]),
         [partialPoints]
     );
 
@@ -1133,7 +1138,7 @@ export const useOperatingInputs = (
             const lastPrice = lastPriceArray[lastPriceArray.length - 1];
             const lastPartialEntry = lastPartialEntryArray[lastPartialEntryArray.length - 1];
             const lastTrendReact = lasttrendReactArray[lasttrendReactArray.length - 1];
-           
+
 
             if (lastTrend) {
                 newLastTrends[symbol] = lastTrend;
@@ -1164,6 +1169,7 @@ export const useOperatingInputs = (
             const primaryDirection = getIndicatorDirection(lastTrendPrimary?.type);
             const vpprDirection = getIndicatorDirection(lastVppr?.vpprTrend);
             const vpprEmaDirection = getIndicatorDirection(lastVppr?.volumeEmaSignal);
+    
 
 
             let signal = null;
@@ -1239,6 +1245,7 @@ export const useOperatingInputs = (
             const FAIL_COOLDOWN_MS = 60000; // 1 minuto
             const isOnCooldown = recentlyFailed && (Date.now() - recentlyFailed) < FAIL_COOLDOWN_MS;
 
+            console.log('lastPartialEntry:',lastPartialEntry)
 
             // ─── Condições técnicas (sem clique, sem modo) ─────────────────────────────
             const technicalBuyCondition =
@@ -1246,7 +1253,6 @@ export const useOperatingInputs = (
                 hasValidTradingFunds &&
                 isNewMovement &&
                 directionAllowsBuy &&
-                flags.numberEntries < 5 &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(buyTriggerPrice) &&
                 Number.isFinite(entryStop) &&
@@ -1262,7 +1268,6 @@ export const useOperatingInputs = (
                 hasValidTradingFunds &&
                 isNewMovement &&
                 directionAllowsSell &&
-                flags.numberEntries < 5 &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(sellTriggerPrice) &&
                 Number.isFinite(entryStop) &&
@@ -1278,16 +1283,31 @@ export const useOperatingInputs = (
                 hasValidTradingFunds &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialBuy) &&
-                ENTRY_PARTIAL_BUY.includes(lastPartialEntry?.type) &&
-                currentPrice >= lastPartialEntry?.partialBuy
+                (
+                    lastPartialEntry.type === 'PARTIAL_BUY' &&
+                    flags.numberEntries < 5 &&
+                    currentPrice >= lastPartialEntry?.partialBuy
+                ) ||
+                (
+                    lastPartialEntry.type === 'TREND_PARTIAL_BUY' &&
+                    currentPrice >= lastPartialEntry?.partialBuy
+                )
 
 
             const entryPartialSell =
                 hasValidTradingFunds &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialSell) &&
-                ENTRY_PARTIAL_SELL.includes(lastPartialEntry?.type) &&
-                currentPrice <= lastPartialEntry?.partialSell
+                (
+                    lastPartialEntry.type === 'PARTIAL_SELL' &&
+                    flags.numberEntries < 5 &&
+                    currentPrice <= lastPartialEntry?.partialSell
+                ) ||
+                (
+                    lastPartialEntry.type === 'TREND_PARTIAL_SELL' &&
+                    currentPrice <= lastPartialEntry?.partialSell 
+                )
+
 
 
             const partialBuyIdentity = entryPartialBuy

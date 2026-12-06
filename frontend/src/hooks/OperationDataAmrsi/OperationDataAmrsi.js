@@ -184,11 +184,11 @@ export const useAmrsiData = (rsi) => {
                 } else if (state.lastSignalState === 'OVERSOLD' && amrsi >= 10) {
                     signalType = 'POTENTIAL_BUY';
                     signalSide = 'sell';
-                } else if (state.lastSignalState === 'POTENTIAL_BUY' && amrsi >= 40) {
+                } else if (state.lastSignalState === 'POTENTIAL_BUY' && amrsi >= 50) {
                     signalType = 'NEUTRAL';
                     signalSide = 'neutral';
                 }
-                else if (state.lastSignalState === 'POTENTIAL_SELL' && amrsi <= 60) {
+                else if (state.lastSignalState === 'POTENTIAL_SELL' && amrsi <= 50) {
                     signalType = 'NEUTRAL';
                     signalSide = 'neutral';
                 }

@@ -22,7 +22,7 @@ const ARRAY_KEYS = [
 ]
 const TIME_KEYS = ['Tempo', 'time', 'closeTime', 'openTime', 'open_time']
 const DEFAULT_SNAPSHOT_WINDOW = 400
-const MIN_TIMER_SPEED = 150 // MIG-F1: keep the requested 150 ms simulation speed available.
+const MIN_TIMER_SPEED = 100 // MIG-F1: keep the requested 100 ms simulation speed available.
 
 const createEmptySources = () => ({ ...DEFAULT_FEEDS })
 
