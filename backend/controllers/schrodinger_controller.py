@@ -7,6 +7,7 @@ from scipy.signal import find_peaks
 from scipy.ndimage import gaussian_filter1d
 from controllers.trend_clarifications_controllers import trend_clarifications_atr
 
+
 def normalize_data(data):
     """
     Converte os movimentos de tendência em ordens agrupadas por símbolo.
@@ -184,7 +185,7 @@ def calculate_planck_constant(orders, alpha=0.1):
 
 # ===============Evolução de função de onda Ψ==============#
 def evolve_wave_function(orders,
-                         window=50,
+                         window=20,
                          min_window=1):
     """
     Probabilidade frequentista simples de subida/queda numa janela móvel.

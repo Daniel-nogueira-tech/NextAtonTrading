@@ -1,6 +1,7 @@
 // MIG-F1: external store implementation so market updates do not require React state in the engine.
 const DEFAULT_FEEDS = {
   fullPrice: null,
+  fullPriceIndex: null,
   trendPrimary: null,
   trend: null,
   vppr: null,
@@ -694,7 +695,7 @@ export const createMarketEngine = ({
   return {
     // MIG-F1: stable snapshots and per-feed identities let useSyncExternalStore skip unrelated renders.
     subscribe: (listener) => {
-      if (destroyed) return () => {}
+      if (destroyed) return () => { }
       listeners.add(listener)
       return () => listeners.delete(listener)
     },

@@ -62,6 +62,31 @@ const normalizeSchrodingerFeed = (payload, fallbackSymbol) => {
     });
 };
 
+const normalizePriceIndexFeed = (payload, fallbackSymbol) => {
+    const collection = payload?.data ?? payload;
+
+    if (Array.isArray(collection)) {
+        if (collection.every(item => (
+            item
+            && typeof item === 'object'
+            && item.symbol
+            && Array.isArray(item.result ?? item.candles ?? item.data ?? item.prices)
+        ))) {
+            return collection;
+        }
+        return fallbackSymbol ? [{ symbol: fallbackSymbol, result: collection }] : [];
+    }
+
+    if (!collection || typeof collection !== 'object') return [];
+    if (collection.symbol && Array.isArray(collection.result ?? collection.candles ?? collection.data)) {
+        return [collection];
+    }
+
+    return Object.entries(collection).flatMap(([symbol, result]) => (
+        Array.isArray(result) ? [{ symbol, result }] : []
+    ));
+};
+
 // Helper para calcular o delay até o próximo limite de 5 minutos
 const getNextFiveMinuteBoundaryDelay = () => {
     const now = new Date();
@@ -314,6 +339,7 @@ export const ContextGraphicsProvider = ({ children }) => {
             if (mode === 'real') {
                 const [
                     fullPriceData,
+                    fullPriceIndex,
                     trendPrimaryData,
                     trendData,
                     vpprData,
@@ -321,6 +347,7 @@ export const ContextGraphicsProvider = ({ children }) => {
                     schrodingerData
                 ] = await Promise.all([
                     requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}`),
+                    requestFeed('price-index',`${urlBackend}/api/get_correlated_index`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}`),
                     requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}`),
                     requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}`),
@@ -330,6 +357,7 @@ export const ContextGraphicsProvider = ({ children }) => {
 
                 nextSources = {
                     fullPrice: fullPriceData,
+                    fullPriceIndex: normalizePriceIndexFeed(fullPriceIndex, activeSymbol),
                     trendPrimary: trendPrimaryData,
                     trend: trendData,
                     vppr: vpprData,
@@ -339,6 +367,7 @@ export const ContextGraphicsProvider = ({ children }) => {
             } else {
                 const [
                     fullPriceData,
+                    fullPriceIndex,
                     trendPrimaryData,
                     trendData,
                     vpprData,
@@ -346,6 +375,7 @@ export const ContextGraphicsProvider = ({ children }) => {
                     schrodingerData
                 ] = await Promise.all([
                     requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}&symbol=${activeSymbol}`),
+                    requestFeed('price-index',`${urlBackend}/api/get_correlated_index?symbol=${activeSymbol}`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}&symbol=${activeSymbol}`),
                     requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}&symbol=${activeSymbol}`),
                     requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}&symbol=${activeSymbol}`),
@@ -355,6 +385,7 @@ export const ContextGraphicsProvider = ({ children }) => {
 
                 nextSources = {
                     fullPrice: fullPriceData,
+                    fullPriceIndex: normalizePriceIndexFeed(fullPriceIndex, activeSymbol),
                     trendPrimary: trendPrimaryData,
                     trend: trendData,
                     vppr: vpprData,

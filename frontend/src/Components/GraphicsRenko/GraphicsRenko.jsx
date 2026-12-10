@@ -1087,6 +1087,8 @@ const GraphicsRenko = () => {
   const vppr = useEngineFeed('vppr')
   const schrodinger = useEngineFeed('schrodinger')
   const fullPrice = useEngineFeed('fullPrice')
+  const fullPriceIndex = useEngineFeed('fullPriceIndex')
+
   const {
     activeSymbol,
     setMode,
@@ -1114,6 +1116,7 @@ const GraphicsRenko = () => {
   const primaryChartContainerRef = React.useRef(null);
   const primaryChartRef = React.useRef(null);
   const primaryCandlestickSeriesRef = React.useRef(null);
+  const primaryLivePriceSeriesRef = React.useRef(null);
   const primaryCandlestickSeriesMetaRef = React.useRef(null);
   const hadPrimaryRenkoCandlesRef = React.useRef(false);
   const lastPrimaryChartSymbolRef = React.useRef(activeSymbol);
@@ -1447,6 +1450,12 @@ const GraphicsRenko = () => {
   const livePriceProjection = React.useMemo(() => (
     buildLivePriceProjection(selectedFullPriceMarket, renkoCandles)
   ), [selectedFullPriceMarket, renkoCandles])
+  const selectedFullPriceIndexMarket = React.useMemo(() => (
+    selectMarketBySymbol(fullPriceIndex, activeSymbol)
+  ), [fullPriceIndex, activeSymbol])
+  const primaryLivePriceProjection = React.useMemo(() => (
+    buildLivePriceProjection(selectedFullPriceIndexMarket, primaryRenkoCandles)
+  ), [selectedFullPriceIndexMarket, primaryRenkoCandles])
 
   // Serie RSI
   const rsiSeries = React.useMemo(() => {
@@ -1569,12 +1578,21 @@ const GraphicsRenko = () => {
         minMove: 0.01,
       },
     })
+    primaryLivePriceSeriesRef.current = chart.addSeries(LineSeries, {
+      color: UP_COLOR,
+      lineWidth: 2,
+      lineStyle: LineStyle.Dashed,
+      priceLineVisible: true,
+      lastValueVisible: true,
+      crosshairMarkerVisible: true,
+    })
     primaryCandlestickSeriesMetaRef.current = { current: null }
 
     return () => {
       chart.remove()
       primaryChartRef.current = null
       primaryCandlestickSeriesRef.current = null
+      primaryLivePriceSeriesRef.current = null
       primaryCandlestickSeriesMetaRef.current = null
       hadPrimaryRenkoCandlesRef.current = false
     }
@@ -1583,22 +1601,29 @@ const GraphicsRenko = () => {
   React.useEffect(() => {
     const chart = primaryChartRef.current
     const series = primaryCandlestickSeriesRef.current
+    const livePriceSeries = primaryLivePriceSeriesRef.current
     const meta = primaryCandlestickSeriesMetaRef.current
-    if (isTrend || !chart || !series || !meta) return
+    if (isTrend || !chart || !series || !livePriceSeries || !meta) return
 
     if (lastPrimaryChartSymbolRef.current !== activeSymbol) {
       series.setData([])
+      livePriceSeries.setData([])
       meta.current = null
       hadPrimaryRenkoCandlesRef.current = false
       lastPrimaryChartSymbolRef.current = activeSymbol
     }
 
     updateSeriesData(series, primaryRenkoCandles, meta)
+    livePriceSeries.applyOptions({
+      color: primaryLivePriceProjection.color,
+      priceLineColor: primaryLivePriceProjection.color,
+    })
+    livePriceSeries.setData(primaryLivePriceProjection.data)
     if (primaryRenkoCandles.length > 0 && !hadPrimaryRenkoCandlesRef.current) {
       chart.timeScale().fitContent()
     }
     hadPrimaryRenkoCandlesRef.current = primaryRenkoCandles.length > 0
-  }, [primaryRenkoCandles, activeSymbol, isTrend])
+  }, [primaryRenkoCandles, primaryLivePriceProjection, activeSymbol, isTrend])
 
   React.useEffect(() => {
     if (!chartContainerRef.current) return

@@ -82,6 +82,55 @@ test('loads sources and publishes cursor bounds and ready status', async () => {
   assert.equal(engine.getFeed('fullPrice')[0].prices.length, 0)
 })
 
+test('publishes the incremental fullPriceIndex feed through updates and reset', async () => {
+  const engine = createEngine({ initialSpeed: 10 })
+  const time = index => 1700000000 + index
+  engine.loadSources({
+    fullPrice: [{
+      symbol: 'BTCUSDT',
+      prices: Array.from({ length: 3 }, (_, index) => ({ time: time(index), close: index + 10 })),
+    }],
+    fullPriceIndex: [{
+      symbol: 'BTCUSDT',
+      result: Array.from({ length: 3 }, (_, index) => ({ Tempo: time(index), Fechamento: index + 20 })),
+    }],
+  })
+
+  await waitForPublish()
+  assert.equal(engine.getFeed('fullPriceIndex')[0].result.length, 0)
+
+  const firstTick = pauseAtCursor(engine, 1)
+  engine.play()
+  await firstTick
+  await waitForPublish()
+  assert.deepEqual(
+    engine.getFeed('fullPriceIndex')[0].result.map(point => point.Fechamento),
+    [20],
+  )
+
+  engine.updateSources({
+    fullPriceIndex: [{
+      symbol: 'BTCUSDT',
+      result: [
+        { Tempo: time(1), Fechamento: 99 },
+        { Tempo: time(2), Fechamento: 22 },
+      ],
+    }],
+  }, { replaceMode: false })
+  engine.setStep(3)
+  engine.play()
+  await waitForStatus(engine, 'completed')
+  await waitForPublish()
+  assert.deepEqual(
+    engine.getFeed('fullPriceIndex')[0].result.map(point => point.Fechamento),
+    [20, 99, 22],
+  )
+
+  engine.reset()
+  await waitForPublish()
+  assert.equal(engine.getFeed('fullPriceIndex')[0].result.length, 0)
+})
+
 test('play advances by the configured step and completes at the end', async () => {
   const engine = createEngine({ initialSpeed: 10 })
   engine.loadSources(sampleSources(3))

@@ -30,18 +30,7 @@ const TYPE_RALLY_SELL = [
     'PIVOT_SELL_RALLY_REACT_SEC',
 
 ]
-const ENTRY_PARTIAL_BUY = [
-    'PARTIAL_BUY'
-]
-const ENTRY_PARTIAL_SELL = [
-    'PARTIAL_SELL'
-]
-const ENTRY_PARTIAL_SELL_TREND = [
-    'TREND_PARTIAL_SELL'
-]
-const ENTRY_PARTIAL_BUY_TREND = [
-    'TREND_PARTIAL_BUY'
-]
+
 const REACT_EXIT = [
     'Reação Natural'
 ]
@@ -81,9 +70,6 @@ const getIndicatorDirection = (type) => {
     if (!normalizedType || normalizedType.includes('EXIT')) return null;
     if (normalizedType.includes('BUY')) return 'BUY';
     if (normalizedType.includes('SELL')) return 'SELL';
-
-    if (TYPE_BUY_EXIT.some(t => normalizedType.includes(t))) return 'EXIT_BUY';
-    if (TYPE_SELL_EXIT.some(t => normalizedType.includes(t))) return 'EXIT_SELL';
     return null;
 };
 
@@ -247,6 +233,7 @@ export const useOperatingInputs = (
     // MIGR-F4: subscribe only to the market feeds used by the signal calculation.
     const trend = useEngineFeed('trend');
     const fullPrice = useEngineFeed('fullPrice');
+
     // LEAK-FIX-R3: reset generation triggers cleanup of retained signal and order references.
     const resetCounter = useEngineResetCounter();
     const {
@@ -317,7 +304,7 @@ export const useOperatingInputs = (
     );
 
     const partialEntry = useMemo(
-        () => normalizeCollection(partialPoints, "PARTIAL", ["type", "time", "partialBuy", "partialSell","stop"]),
+        () => normalizeCollection(partialPoints, "PARTIAL", ["type", "time", "partialBuy", "partialSell", "stop"]),
         [partialPoints]
     );
 
@@ -662,8 +649,8 @@ export const useOperatingInputs = (
         hasValidTradingFunds,
     ]);
 
-    const updateActiveStop = useCallback(async (nextStopValue) => {
-        const symbol = activeSymbol;
+    const updateActiveStop = useCallback(async (nextStopValue, symbolOverride = activeSymbol) => {
+        const symbol = symbolOverride;
         const nextStop = Number(nextStopValue);
         if (!symbol || !Number.isFinite(nextStop) || nextStop <= 0) {
             throw new Error('Informe um nível de stop válido.');
@@ -745,7 +732,7 @@ export const useOperatingInputs = (
         await sendOperationData(Promise.resolve(result), history, updatedEntry);
         signalsHistoryRef.current = history;
         setSignalsBySymbolState(history);
-        setOrderStop(nextStop.toString());
+        if (symbol === activeSymbol) setOrderStop(nextStop.toString());
         const flags = flagsBySymbolRef.current[symbol];
         if (flags) flags.lastSignal = updatedEntry;
         setResultOperations(result);
@@ -760,6 +747,11 @@ export const useOperatingInputs = (
         setSignalsBySymbolState,
         resultOperations,
     ]);
+
+    const updateActiveStopRef = useRef(updateActiveStop);
+    useEffect(() => {
+        updateActiveStopRef.current = updateActiveStop;
+    }, [updateActiveStop]);
 
     const updateActiveTakeProfit = useCallback(async (nextTakeProfitValue) => {
         const symbol = activeSymbol;
@@ -926,6 +918,7 @@ export const useOperatingInputs = (
     const operationCalculationIdRef = useRef(0);
     const operationResults = {};
     const pendingExitsRef = useRef(new Set());
+    const pendingActiveStopUpdatesRef = useRef(new Set());
     const pendingAutomaticOrdersRef = useRef(new Set());
     const pendingPartialEntriesRef = useRef(new Set());
     const pendingAutomaticExitsRef = useRef(new Set());
@@ -936,6 +929,7 @@ export const useOperatingInputs = (
         signalsHistoryRef.current = {};
         flagsBySymbolRef.current = {};
         pendingExitsRef.current.clear();
+        pendingActiveStopUpdatesRef.current.clear();
         pendingAutomaticOrdersRef.current.clear();
         pendingPartialEntriesRef.current.clear();
         pendingAutomaticExitsRef.current.clear();
@@ -956,6 +950,7 @@ export const useOperatingInputs = (
         lastVpprRef.current = {};
         lastAmrsiRef.current = {};
         pendingExitsRef.current.clear();
+        pendingActiveStopUpdatesRef.current.clear();
         pendingAutomaticOrdersRef.current.clear();
         pendingPartialEntriesRef.current.clear();
         pendingAutomaticExitsRef.current.clear();
@@ -1016,17 +1011,48 @@ export const useOperatingInputs = (
             );
             if (!Number.isFinite(currentPrice) || currentPrice <= 0) return;
 
+            const lastTrend = trendClassification
+                .find(item => item.symbol === symbol)
+                ?.result?.at(-1);
+            const averageEntryPrice = Number(activeEntry.avgEntryPrice ?? activeEntry.entryPrice);
+            const trendLimit = Number(lastTrend?.limite);
             const stop = Number(activeEntry.stopRemoved
                 ? NaN
                 : activeEntry.stop ?? activeEntry.stopPrice ?? activeEntry.expectedPriceStop);
             const takeProfit = Number(activeEntry.takeProfitRemoved
                 ? NaN
                 : activeEntry.takeProfit);
-
             const stopTriggered = Number.isFinite(stop) &&
                 (side === 'BUY' ? currentPrice <= stop : currentPrice >= stop);
             const takeProfitTriggered = Number.isFinite(takeProfit) &&
                 (side === 'BUY' ? currentPrice >= takeProfit : currentPrice <= takeProfit);
+            const reachedBreakevenTrigger =
+                Number.isFinite(averageEntryPrice) &&
+                Number.isFinite(trendLimit) &&
+                trendLimit > 0 &&
+                (side === 'BUY'
+                    ? currentPrice >= averageEntryPrice + (trendLimit * 1.5)
+                    : currentPrice <= averageEntryPrice - (trendLimit * 1.5));
+            const stopCanMoveToBreakeven = side === 'BUY'
+                ? !Number.isFinite(stop) || stop < averageEntryPrice
+                : !Number.isFinite(stop) || stop > averageEntryPrice;
+
+            if (
+                !activeEntry.stopRemoved &&
+                reachedBreakevenTrigger &&
+                stopCanMoveToBreakeven &&
+                !stopTriggered &&
+                !takeProfitTriggered &&
+                !pendingActiveStopUpdatesRef.current.has(symbol)
+            ) {
+                pendingActiveStopUpdatesRef.current.add(symbol);
+                updateActiveStopRef.current(averageEntryPrice, symbol)
+                    .catch(error => {
+                        console.error(`Erro ao mover o stop de ${symbol} para breakeven:`, error);
+                    })
+                    .finally(() => pendingActiveStopUpdatesRef.current.delete(symbol));
+            }
+
             const exitReason = stopTriggered
                 ? 'stop'
                 : takeProfitTriggered
@@ -1047,7 +1073,7 @@ export const useOperatingInputs = (
                 .catch(error => console.error(`Erro ao encerrar ${symbol} por ${exitReason}:`, error))
                 .finally(() => pendingExitsRef.current.delete(exitKey));
         });
-    }, [executeOrder, price, signalsBySymbolState]);
+    }, [executeOrder, price, signalsBySymbolState, trendClassification]);
 
 
     useEffect(() => {
@@ -1169,7 +1195,7 @@ export const useOperatingInputs = (
             const primaryDirection = getIndicatorDirection(lastTrendPrimary?.type);
             const vpprDirection = getIndicatorDirection(lastVppr?.vpprTrend);
             const vpprEmaDirection = getIndicatorDirection(lastVppr?.volumeEmaSignal);
-    
+
 
 
             let signal = null;
@@ -1188,7 +1214,7 @@ export const useOperatingInputs = (
             const directionAllowsSell = openDirection !== 'BUY';
 
 
-            // ------------------ |Bandas de tolerância isPriceOutsideBand|------------------ //
+            // ------------------ |Bandas de tolerância|------------------ //
             const { low: bandLow, high: bandHigh } = getTrendBandBounds(lastTrend);
 
             // ─── Bloqueio "pegajoso" por identidade de sinal ────────────────────────────
@@ -1224,7 +1250,6 @@ export const useOperatingInputs = (
             // Sinal bloqueado = estamos no mesmo sinal que foi marcado como fora da banda
             const isSignalBlocked = flags.blockedSignalIdentity === currentMovementIdentity;
 
-
             if (!flags.isOperation && flags.inputExecuted && TYPE_BREAK.includes(lastTrend?.type)) {
                 flags.exceededBand = false;
                 flags.inputExecuted = false;
@@ -1245,7 +1270,6 @@ export const useOperatingInputs = (
             const FAIL_COOLDOWN_MS = 60000; // 1 minuto
             const isOnCooldown = recentlyFailed && (Date.now() - recentlyFailed) < FAIL_COOLDOWN_MS;
 
-            console.log('lastPartialEntry:',lastPartialEntry)
 
             // ─── Condições técnicas (sem clique, sem modo) ─────────────────────────────
             const technicalBuyCondition =
@@ -1261,7 +1285,26 @@ export const useOperatingInputs = (
                 TYPE_RALLY_BUY.includes(lastTrend?.type) &&
                 entryStop < currentPrice &&
                 currentPrice >= buyTriggerPrice &&
+                vpprDirection === 'BUY' &&
+                vpprEmaDirection === 'BUY' &&
                 !TYPE_BUY_EXIT.includes(lastTrend?.type)
+
+            console.table('entry BUY:', {
+                isSignalBlocked: !isSignalBlocked,
+                hasValidTradingFunds,
+                isNewMovement,
+                directionAllowsBuy,
+                currentPriceIsValid: Number.isFinite(currentPrice),
+                buyTriggerPriceIsValid: Number.isFinite(buyTriggerPrice),
+                entryStopIsValid: Number.isFinite(entryStop),
+                psiBuyCondition: lastSchrodinger?.evolution?.psiBuy >= 0.57,
+                rallyBuyCondition: TYPE_RALLY_BUY.includes(lastTrend?.type),
+                stopBelowPriceCondition: entryStop < currentPrice,
+                triggerReachedCondition: currentPrice >= buyTriggerPrice,
+                vpprDirectionCondition: vpprDirection === 'BUY',
+                vpprEmaDirectionCondition: vpprEmaDirection === 'BUY',
+                exitTrendCondition: !TYPE_BUY_EXIT.includes(lastTrend?.type),
+            });
 
             const technicalSellCondition =
                 !isSignalBlocked &&
@@ -1276,38 +1319,70 @@ export const useOperatingInputs = (
                 TYPE_RALLY_SELL.includes(lastTrend?.type) &&
                 entryStop > currentPrice &&
                 currentPrice <= sellTriggerPrice &&
+                vpprDirection === 'SELL' &&
+                vpprEmaDirection === 'SELL' &&
                 !TYPE_SELL_EXIT.includes(lastTrend?.type)
-
+            console.table({
+                isSignalBlocked: !isSignalBlocked,
+                hasValidTradingFunds,
+                isNewMovement,
+                directionAllowsSell,
+                currentPriceIsValid: Number.isFinite(currentPrice),
+                buyTriggerPriceIsValid: Number.isFinite(sellTriggerPrice),
+                entryStopIsValid: Number.isFinite(entryStop),
+                psiBuyCondition: lastSchrodinger?.evolution?.psiBuy >= 0.57,
+                rallyBuyCondition: TYPE_RALLY_SELL.includes(lastTrend?.type),
+                stopBelowPriceCondition: entryStop < currentPrice,
+                triggerReachedCondition: currentPrice >= sellTriggerPrice,
+                vpprDirectionCondition: vpprDirection === 'SELL',
+                vpprEmaDirectionCondition: vpprEmaDirection === 'SELL',
+                exitTrendCondition: !TYPE_SELL_EXIT.includes(lastTrend?.type),
+            });
 
             const entryPartialBuy =
+                !isSignalBlocked &&
                 hasValidTradingFunds &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialBuy) &&
                 (
                     lastPartialEntry.type === 'PARTIAL_BUY' &&
                     flags.numberEntries < 5 &&
-                    currentPrice >= lastPartialEntry?.partialBuy
+                    currentPrice >= lastPartialEntry?.partialBuy &&
+                    directionAllowsBuy
                 ) ||
                 (
                     lastPartialEntry.type === 'TREND_PARTIAL_BUY' &&
-                    currentPrice >= lastPartialEntry?.partialBuy
+                    currentPrice >= lastPartialEntry?.partialBuy &&
+                    flags.numberEntries >= 1 &&
+                    directionAllowsBuy
                 )
 
 
             const entryPartialSell =
+                !isSignalBlocked &&
                 hasValidTradingFunds &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialSell) &&
                 (
                     lastPartialEntry.type === 'PARTIAL_SELL' &&
                     flags.numberEntries < 5 &&
-                    currentPrice <= lastPartialEntry?.partialSell
+                    currentPrice <= lastPartialEntry?.partialSell &&
+                    directionAllowsSell
                 ) ||
                 (
                     lastPartialEntry.type === 'TREND_PARTIAL_SELL' &&
-                    currentPrice <= lastPartialEntry?.partialSell 
+                    currentPrice <= lastPartialEntry?.partialSell &&
+                    flags.numberEntries >= 1 &&
+                    directionAllowsSell
                 )
-
+            console.table({
+                entryPartialSell_1: lastPartialEntry.type === 'PARTIAL_SELL' &&
+                    flags.numberEntries < 5 &&
+                    currentPrice <= lastPartialEntry?.partialSell,
+                entryPartialSell_2: lastPartialEntry.type === 'TREND_PARTIAL_SELL' &&
+                    currentPrice <= lastPartialEntry?.partialSell &&
+                    flags.numberEntries >= 2
+            })
 
 
             const partialBuyIdentity = entryPartialBuy
@@ -1341,7 +1416,15 @@ export const useOperatingInputs = (
                 (entryPartialSell && flags.firstEntryExecuted && !partialSellAlreadyExecuted);
 
             // ─── Executor comum (manual e automático) ──────────────────────────────────
-            const runEntry = async ({ side, stop, price, automatic, isTechnicalEntry, partialEntryIdentity }) => {
+            const runEntry = async ({
+                side,
+                stop,
+                price,
+                automatic,
+                isTechnicalEntry,
+                partialEntryIdentity,
+                updateStopFromPartial,
+            }) => {
                 entryAttemptKey = `${side}:${currentMovementIdentity}`;
                 const symbolKey = symbol;
                 if (pendingAutomaticOrdersRef.current.has(symbolKey)) {
@@ -1390,6 +1473,17 @@ export const useOperatingInputs = (
                         timeoutPromise,
                     ]);
 
+                    if (updateStopFromPartial) {
+                        try {
+                            await updateActiveStopRef.current(lastPartialEntry.stop, symbolKey);
+                        } catch (error) {
+                            console.error(
+                                `Erro ao atualizar o stop da entrada parcial ${symbolKey}:`,
+                                error,
+                            );
+                        }
+                    }
+
                     const currentFlags = flagsBySymbolRef.current[symbolKey];
                     if (currentFlags) {
                         if (isTechnicalEntry) {
@@ -1437,6 +1531,11 @@ export const useOperatingInputs = (
                     partialEntryIdentity: conditionBuyAuto && !technicalBuyCondition && entryPartialBuy
                         ? partialBuyIdentity
                         : null,
+                    updateStopFromPartial:
+                        lastPartialEntry?.type === 'TREND_PARTIAL_BUY' &&
+                        entryPartialBuy &&
+                        flags.firstEntryExecuted &&
+                        !partialBuyAlreadyExecuted,
                 });
             }
 
@@ -1451,6 +1550,11 @@ export const useOperatingInputs = (
                     partialEntryIdentity: conditionSellAuto && !technicalSellCondition && entryPartialSell
                         ? partialSellIdentity
                         : null,
+                    updateStopFromPartial:
+                        lastPartialEntry?.type === 'TREND_PARTIAL_SELL' &&
+                        entryPartialSell &&
+                        flags.firstEntryExecuted &&
+                        !partialSellAlreadyExecuted,
                 });
             }
 
@@ -1476,13 +1580,15 @@ export const useOperatingInputs = (
             const conditionExitBuyRsiAndVppr =
                 lastAmrsi?.type === 'OVERBOUGHT' &&
                 vpprDirection === 'SELL' &&
-                vpprEmaDirection === 'SELL'
-
+                vpprEmaDirection === 'SELL' &&
+                TYPE_BREAK.includes(lastTrend?.type)
 
             const conditionExitSellRsiAndVppr =
                 lastAmrsi?.type == 'OVERSOLD' &&
                 vpprDirection === 'BUY' &&
-                vpprEmaDirection === 'BUY'
+                vpprEmaDirection === 'BUY' &&
+                TYPE_BREAK.includes(lastTrend?.type)
+
 
             if (DEBUG) {
                 console.log(REACT_EXIT.includes(lastTrendReact?.tipo))
