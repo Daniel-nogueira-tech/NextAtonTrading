@@ -509,12 +509,13 @@ export const useOperatingInputs = (
             ) {
                 throw new Error('Informe um take profit válido ou deixe o campo vazio.');
             }
+            const inheritedTakeProfit = Number(currentEntry?.takeProfit);
             const takeProfit = requestedTakeProfit ??
-                (isAddingToPosition && !order.automatic
-                    ? Number(currentEntry.takeProfit) || undefined
+                (isAddingToPosition && Number.isFinite(inheritedTakeProfit) && inheritedTakeProfit > 0
+                    ? inheritedTakeProfit
                     : undefined);
             if (
-                Number.isFinite(takeProfit) &&
+                Number.isFinite(requestedTakeProfit) &&
                 ((signalAction === 'BUY' && takeProfit <= averageEntry) ||
                     (signalAction === 'SELL' && takeProfit >= averageEntry))
             ) {
@@ -530,6 +531,9 @@ export const useOperatingInputs = (
                 expectedPriceSell: signalAction === 'SELL' ? finalPrice.toFixed(8) : undefined,
                 stop: stop.toFixed(8),
                 takeProfit: Number.isFinite(takeProfit) ? takeProfit.toFixed(8) : undefined,
+                takeProfitRemoved: Number.isFinite(requestedTakeProfit)
+                    ? false
+                    : currentEntry?.takeProfitRemoved ?? false,
                 count,
                 time: currentEntry?.time ?? marketTime,
                 timestamp,
