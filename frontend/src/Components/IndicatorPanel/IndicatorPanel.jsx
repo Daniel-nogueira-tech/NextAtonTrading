@@ -31,6 +31,8 @@ const colorMapTrend = {
     'PIVOT_BREAK_SELL': 'red',
     'PIVOT_BREAK_RALLY_BUY': 'green',
     'PIVOT_BREAK_RALLY_SELL': 'red',
+    'Positive variation': 'green',
+    'Negative variation': 'red',
 }
 
 const colorMapAmrsi = {
@@ -41,15 +43,13 @@ const colorMapAmrsi = {
     'NEUTRAL': 'gray',
 }
 
-const colorMapVpprMacdClose = {
-    'Vppr Macd close to average': '#d9ff03',
-}
-
-const colorMapVpprMacd = {
+const colorMapVppr = {
     'Vppr Macd SELL Increasing': 'red',
     'Vppr Macd BUY Increasing': 'green',
     'Vppr Macd BUY Weakly Increasing': '#aeffb2',
     'Vppr Macd SELL Weakly Increasing': '#ffaaaa',
+    'down12h': 'red',
+    'up12h': 'green',
 }
 
 // =====================|Componente|=====================//
@@ -163,15 +163,14 @@ const IndicatorPanel = ({
     const formatValue = (value) => (
         Number.isFinite(value) ? value.toFixed(3) : 'sem dados'
     )
-
+    console.log('lastVppr>>>>>:', lastVppr?.vpprDivergence12h)
     const signalColors = {
         '--signal-color-trend': colorMapTrend[lastTrend?.type] || 'gray',
-        '--signal-color-trend-primary': colorMapTrend[lastTrendPrimary?.type] || 'gray',
+        '--signal-color-trend-primary': lastTrendPrimary?.variation > 0 ? 'green' : 'red',
         '--signal-color-vppr-trend': colorMapVolume[lastVppr?.vpprTrend] || 'gray',
         '--signal-color-vppr-major': colorMapVolume[lastVppr?.major] || 'gray',
         '--signal-color-vppr-ema': colorMapVolume[lastVppr?.volumeEmaSignal] || 'gray',
-        '--signal-color-vppr-macd': colorMapVpprMacd[lastVppr?.macdVppr] || 'gray',
-        '--signal-color-vppr-macd-close': colorMapVpprMacdClose[lastVppr?.macdCloseToAverage] || 'gray',
+        '--signal-color-vppr-delta': colorMapVppr[lastVppr?.vpprDivergence12h] || 'gray',
         '--signal-color-amrsi': colorMapAmrsi[lastAmrsi?.type] || 'gray',
         '--signal-color-kinetic': kineticColor,
         '--signal-color-potential': potentialColor,
@@ -202,149 +201,149 @@ const IndicatorPanel = ({
                 <section id={id} className="indicator-panel" style={signalColors}>
                     <h3 className="indicator-panel__symbol">{activeSymbol}</h3>
                     <div className="indicator-panel__grid">
-                {/* ===================== TREND ===================== */}
-                <div className="indicator-panel__card">
-                    <header className="indicator-panel__card-header">
-                        <h4 className="indicator-panel__card-title">Trend</h4>
-                        <span className="indicator-panel__card-badge">Pivot</span>
-                    </header>
-                    <div className="indicator-panel__card-body">
-                        {lastTrendPrimary && (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">index</span>
-                                <span className="indicator-panel__value">
-                                    {lastTrendPrimary?.type}
-                                    <span className="signal-circle signal-circle--trend-primary" />
-                                </span>
+                        {/* ===================== TREND ===================== */}
+                        <div className="indicator-panel__card">
+                            <header className="indicator-panel__card-header">
+                                <h4 className="indicator-panel__card-title">Trend</h4>
+                                <span className="indicator-panel__card-badge">Pivot</span>
+                            </header>
+                            <div className="indicator-panel__card-body">
+                                {lastTrendPrimary && (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">index variation D-1</span>
+                                        <span className="indicator-panel__value">
+                                            {lastTrendPrimary?.variation}
+                                            <span className="signal-circle signal-circle--trend-primary" />
+                                        </span>
+                                    </div>
+                                )}
+                                {lastTrend && (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">Trend</span>
+                                        <span className="indicator-panel__value">
+                                            {lastTrend?.type}
+                                            <span className="signal-circle signal-circle--trend" />
+                                        </span>
+                                    </div>
+                                )}
                             </div>
-                        )}
-                        {lastTrend && (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">Trend</span>
-                                <span className="indicator-panel__value">
-                                    {lastTrend?.type}
-                                    <span className="signal-circle signal-circle--trend" />
-                                </span>
-                            </div>
-                        )}
-                    </div>
-                </div>
+                        </div>
 
-                {/* ===================== VPPR ===================== */}
-                <div className="indicator-panel__card">
-                    <header className="indicator-panel__card-header">
-                        <h4 className="indicator-panel__card-title">VPPR</h4>
-                        <span className="indicator-panel__card-badge">Volume</span>
-                    </header>
-                    <div className="indicator-panel__card-body">
-                        {lastVppr && (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">Major</span>
-                                <span className="indicator-panel__value">
-                                    {lastVppr?.major === 'MajorSell' ? 'Major Sell' : 'Major Buy'}
-                                    <span className="signal-circle signal-circle--vppr" />
-                                </span>
+                        {/* ===================== VPPR ===================== */}
+                        <div className="indicator-panel__card">
+                            <header className="indicator-panel__card-header">
+                                <h4 className="indicator-panel__card-title">VPPR</h4>
+                                <span className="indicator-panel__card-badge">Volume</span>
+                            </header>
+                            <div className="indicator-panel__card-body">
+                                {lastVppr && (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">Major</span>
+                                        <span className="indicator-panel__value">
+                                            {lastVppr?.major === 'MajorSell' ? 'Major Sell' : 'Major Buy'}
+                                            <span className="signal-circle signal-circle--vppr" />
+                                        </span>
+                                    </div>
+                                )}
+                                {lastVppr && (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">Flow</span>
+                                        <span className="indicator-panel__value">
+                                            {lastVppr?.vpprTrend}
+                                            <span className="signal-circle signal-circle--vppr-trend" />
+                                        </span>
+                                    </div>
+                                )}
+                                {lastVppr && (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">EMA</span>
+                                        <span className="indicator-panel__value">
+                                            {lastVppr?.volumeEmaSignal}
+                                            <span className="signal-circle signal-circle--vppr-ema" />
+                                        </span>
+                                    </div>
+                                )}
+                                {lastVppr?.vpprDelta12h && (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">DELTA VPPR 12H</span>
+                                        <span className="indicator-panel__value">
+                                            {lastVppr?.vpprDelta12h}
+                                            <span className="signal-circle signal-circle--vppr-delta" />
+                                        </span>
+                                    </div>
+                                )}
                             </div>
-                        )}
-                        {lastVppr && (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">Flow</span>
-                                <span className="indicator-panel__value">
-                                    {lastVppr?.vpprTrend}
-                                    <span className="signal-circle signal-circle--vppr-trend" />
-                                </span>
-                            </div>
-                        )}
-                        {lastVppr && (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">EMA</span>
-                                <span className="indicator-panel__value">
-                                    {lastVppr?.volumeEmaSignal}
-                                    <span className="signal-circle signal-circle--vppr-ema" />
-                                </span>
-                            </div>
-                        )}
-                        {lastVppr?.macdVppr && (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">MACD</span>
-                                <span className="indicator-panel__value">
-                                    {lastVppr?.macdVppr}
-                                    <span className="signal-circle signal-circle--vppr-macd" />
-                                </span>
-                            </div>
-                        )}
-                    </div>
-                </div>
+                        </div>
 
-                {/* ===================== AMRSI ===================== */}
-                <div className="indicator-panel__card">
-                    <header className="indicator-panel__card-header">
-                        <h4 className="indicator-panel__card-title">Schrödinger</h4>
-                        <span className="indicator-panel__card-badge">Energy / Ψ</span>
-                    </header>
-                    <div className="indicator-panel__card-body">
-                        <div className="indicator-panel__row">
-                            <span className="indicator-panel__label">Kinetic energy</span>
-                            <span className="indicator-panel__value">
-                                {formatValue(schrodingerIndicators?.kineticEnergy)}
-                                <span className="signal-circle signal-circle--kinetic" />
-                            </span>
-                        </div>
-            
-                        <div className="indicator-panel__row">
-                            <span className="indicator-panel__label">Potential energy</span>
-                            <span className="indicator-panel__value">
-                                {formatValue(schrodingerIndicators?.potentialEnergy)}
-                                <span className="signal-circle signal-circle--potential" />
-                            </span>
-                        </div>
-                        <div className="indicator-panel__row">
-                            <span className="indicator-panel__label">Ψ Buy / Sell</span>
-                            <span className="indicator-panel__value">
-                                {formatValue(psiBuy)} / {formatValue(psiSell)}
-                                <span className="signal-circle signal-circle--psi" />
-                            </span>
-                        </div>
-                        <div className="indicator-panel__row">
-                            <span className="indicator-panel__label">Dominance</span>
-                            <span className="indicator-panel__value">
-                                {psiBuy == null || psiSell == null || psiBuy === psiSell
-                                    ? 'Neutro'
-                                    : psiSell > psiBuy
-                                        ? 'Sell'
-                                        : psiBuy > 0.5
-                                            ? 'Buy'
-                                            : 'Neutral'}
-                                <span className="signal-circle signal-circle--psi" />
-                            </span>
-                        </div>
-                    </div>
-                </div>
+                        {/* ===================== AMRSI ===================== */}
+                        <div className="indicator-panel__card">
+                            <header className="indicator-panel__card-header">
+                                <h4 className="indicator-panel__card-title">Schrödinger</h4>
+                                <span className="indicator-panel__card-badge">Energy / Ψ</span>
+                            </header>
+                            <div className="indicator-panel__card-body">
+                                <div className="indicator-panel__row">
+                                    <span className="indicator-panel__label">Kinetic energy</span>
+                                    <span className="indicator-panel__value">
+                                        {formatValue(schrodingerIndicators?.kineticEnergy)}
+                                        <span className="signal-circle signal-circle--kinetic" />
+                                    </span>
+                                </div>
 
-                <div className="indicator-panel__card">
-                    <header className="indicator-panel__card-header">
-                        <h4 className="indicator-panel__card-title">AMRSI</h4>
-                        <span className="indicator-panel__card-badge">Momentum</span>
-                    </header>
-                    <div className="indicator-panel__card-body">
-                        {lastAmrsi ? (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">Signal</span>
-                                <span className="indicator-panel__value">
-                                    {lastAmrsi?.type}
-                                    <span className="signal-circle signal-circle--amrsi" />
-                                </span>
+                                <div className="indicator-panel__row">
+                                    <span className="indicator-panel__label">Potential energy</span>
+                                    <span className="indicator-panel__value">
+                                        {formatValue(schrodingerIndicators?.potentialEnergy)}
+                                        <span className="signal-circle signal-circle--potential" />
+                                    </span>
+                                </div>
+                                <div className="indicator-panel__row">
+                                    <span className="indicator-panel__label">Ψ Buy / Sell</span>
+                                    <span className="indicator-panel__value">
+                                        {formatValue(psiBuy)} / {formatValue(psiSell)}
+                                        <span className="signal-circle signal-circle--psi" />
+                                    </span>
+                                </div>
+                                <div className="indicator-panel__row">
+                                    <span className="indicator-panel__label">Dominance</span>
+                                    <span className="indicator-panel__value">
+                                        {psiBuy == null || psiSell == null || psiBuy === psiSell
+                                            ? 'Neutro'
+                                            : psiSell > psiBuy
+                                                ? 'Sell'
+                                                : psiBuy > 0.5
+                                                    ? 'Buy'
+                                                    : 'Neutral'}
+                                        <span className="signal-circle signal-circle--psi" />
+                                    </span>
+                                </div>
                             </div>
-                        ) : (
-                            <div className="indicator-panel__row">
-                                <span className="indicator-panel__label">Signal</span>
-                                <span className="indicator-panel__value indicator-panel__value--muted">
-                                    no data
-                                </span>
+                        </div>
+
+                        <div className="indicator-panel__card">
+                            <header className="indicator-panel__card-header">
+                                <h4 className="indicator-panel__card-title">AMRSI</h4>
+                                <span className="indicator-panel__card-badge">Momentum</span>
+                            </header>
+                            <div className="indicator-panel__card-body">
+                                {lastAmrsi ? (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">Signal</span>
+                                        <span className="indicator-panel__value">
+                                            {lastAmrsi?.type}
+                                            <span className="signal-circle signal-circle--amrsi" />
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <div className="indicator-panel__row">
+                                        <span className="indicator-panel__label">Signal</span>
+                                        <span className="indicator-panel__value indicator-panel__value--muted">
+                                            no data
+                                        </span>
+                                    </div>
+                                )}
                             </div>
-                        )}
-                    </div>
-                </div>
+                        </div>
                     </div>
                 </section>
             ) : (

@@ -37,7 +37,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
         if mode == "simulation":
             # 🔁 Pega os dados do banco
             try:
-                raw_data =  get_correlated_index(symbol)
+                raw_data =  get_klines_data_simulation(symbol)
                 print(f"✅ Dados baixados com sucesso: {len(raw_data) if raw_data else 0} registros")
             except Exception as download_e:
                 raise ValueError(f"Não foi possível baixar dados: {str(download_e)}")
@@ -78,7 +78,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
     if not atrs:
         raise ValueError("ATR não pôde ser calculado.")
 
-    verify_time_multiply = 16 #16
+    verify_time_multiply = 5 #16
     atr_period = 182
 
 

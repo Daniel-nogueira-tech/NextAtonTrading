@@ -24,6 +24,7 @@ const normalizeVpprData = (vppr) => {
 };
 
 export const useVpprData = (vppr) => {
+    const VPPR_HISTORY_WINDOW = 144;
     const { vpprDataRef } = useContext(ContextGraphics)
     const [vpprSignals, setVpprSignals] = useState(vpprDataRef.current)
 
@@ -54,6 +55,173 @@ export const useVpprData = (vppr) => {
         }
 
         const nextVpprHistory = { ...vpprHistoryRef.current };
+
+        // ================================================================
+        // ANÁLISE DE Volume VPPR
+        // ================================================================
+        const analyzeVolumeTrend = (history, windowSize = VPPR_HISTORY_WINDOW) => {
+            // Usa vpprEma diretamente (valor pré-calculado) em vez de recalcular a EMA
+            if (!history || history.length < windowSize) {
+                return {
+                    signal: 'Insufficient Data',
+                    direction: 'neutral',
+                    strength: 0,
+                    emaChange: 0,
+                    slopePercent: 0
+                };
+            }
+
+            const recent = history.slice(-windowSize);
+            const values = recent.map(x => Number(x.vpprEma ?? x.vppr ?? 0));
+            const valuesMacdVppr = recent.map(x => Number(x.vpprMacd ?? 0));
+
+            if (values.length < 2 || valuesMacdVppr.length < 2) {
+                return {
+                    signal: 'Insufficient Data',
+                    direction: 'neutral',
+                    strength: 0,
+                    emaChange: 0,
+                    slopePercent: 0
+                };
+            }
+
+            const firstVal = values[0];
+            const lastVal = values[values.length - 1];
+
+            // Proteção contra divisão por zero
+            const emaChange = firstVal === 0 ? 0 : ((lastVal - firstVal) / Math.abs(firstVal)) * 100;
+
+            // Calcula slope (regressão linear simples) sobre a série de vpprEma
+            const n = values.length;
+            const xValues = Array.from({ length: n }, (_, i) => i);
+            const sumX = xValues.reduce((a, b) => a + b, 0);
+            const sumY = values.reduce((a, b) => a + b, 0);
+            const sumXY = xValues.reduce((a, b, i) => a + b * values[i], 0);
+            const sumX2 = xValues.reduce((a, b) => a + b * b, 0);
+            const denom = (n * sumX2 - sumX * sumX) || 1;
+            const slope = (n * sumXY - sumX * sumY) / denom;
+            const slopePercent = firstVal === 0 ? 0 : (slope / Math.abs(firstVal)) * 100;
+
+            // Consistência usando últimos 3 valores de vpprEma
+            const lastThree = values.slice(-3);
+            const isConsistentlyIncreasing = lastThree.length < 2 ? false : lastThree.every((val, idx, arr) => idx === 0 || val > arr[idx - 1]);
+            const isConsistentlyDecreasing = lastThree.length < 2 ? false : lastThree.every((val, idx, arr) => idx === 0 || val < arr[idx - 1]);
+
+            //============================================//============================================//
+
+            // Decisão de sinal 
+            const MIN_CHANGE = 0.03; // 0.3% mínima
+            const MIN_SLOPE = 0.0009; // 0.005% mínima / 0.0008
+
+            let signal = 'Volume Stable';
+            let direction = 'neutral';
+            let strength = 0;
+
+            if (Math.abs(emaChange) >= MIN_CHANGE && Math.abs(slopePercent) >= MIN_SLOPE) {
+                if (emaChange > 0 && slopePercent > 0 && isConsistentlyIncreasing) {
+                    signal = 'Volume BUY Increasing';
+                    direction = 'up';
+                    strength = Math.min(Math.abs(emaChange) / 5, 100);
+                } else if (emaChange < 0 && slopePercent < 0 && isConsistentlyDecreasing) {
+                    signal = 'Volume SELL Increasing';
+                    direction = 'down';
+                    strength = Math.min(Math.abs(emaChange) / 5, 100);
+                } else if (emaChange > 0) {
+                    signal = 'Volume BUY Weakly Increasing';
+                    direction = 'up_weak';
+                    strength = Math.min(Math.abs(emaChange) / 10, 50);
+                } else if (emaChange < 0) {
+                    signal = 'Volume SELL Weakly Increasing';
+                    direction = 'down_weak';
+                    strength = Math.min(Math.abs(emaChange) / 10, 50);
+                }
+            }
+
+            return {
+                signal,
+                direction,
+                strength,
+                emaChange,
+                slopePercent,
+                lastEma: lastVal,
+                firstEma: firstVal,
+                isConsistent: isConsistentlyIncreasing || isConsistentlyDecreasing
+            };
+        };
+
+        // ================================================================
+        // ANÁLISE DE DIVERGÊNCIA VPPR 12H
+        // Compara o VPPR atual com o VPPR de 12h atrás para saber o contexto
+        // de médio prazo (evita confundir pico pontual com tendência real).
+        // ================================================================
+        const analyzeVpprDivergence12h = (history, currentTime, windowHours = 12) => {
+            const empty = {
+                vpprDivergence12h: 'neutral',
+                vpprPast12h: null,
+                vpprNow: null,
+                vpprDelta12h: 0,
+                vpprChangePercent12h: 0,
+                pastItemTime: null,
+                usedFallback: false,
+            };
+
+            if (!Array.isArray(history) || history.length < 2) return empty;
+
+            const currentMs = new Date(currentTime).getTime();
+            if (!Number.isFinite(currentMs)) return empty;
+
+            const windowMs = windowHours * 60 * 60 * 1000; // 12h em ms
+            const targetMs = currentMs - windowMs;
+
+            // Ordenação defensiva (não assume que o histórico veio ordenado)
+            const sorted = [...history].sort(
+                (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime()
+            );
+
+            // Procura o item mais recente cujo time <= 12h atrás
+            let pastItem = null;
+            for (let i = 0; i < sorted.length; i++) {
+                const t = new Date(sorted[i].time).getTime();
+                if (!Number.isFinite(t)) continue;
+                if (t <= targetMs) {
+                    pastItem = sorted[i];
+                } else {
+                    break; // ordenado → passou do alvo
+                }
+            }
+
+            // Fallback: usa o mais antigo se cobrir >= 6h (metade da janela)
+            let usedFallback = false;
+            if (!pastItem) {
+                const oldest = sorted[0];
+                const oldestMs = new Date(oldest?.time).getTime();
+                if (!Number.isFinite(oldestMs)) return empty;
+                if (currentMs - oldestMs < windowMs / 2) return empty;
+                pastItem = oldest;
+                usedFallback = true;
+            }
+
+            const vpprPast12h = Number(pastItem?.vppr);
+            const vpprNow = Number(sorted[sorted.length - 1]?.vppr);
+            if (!Number.isFinite(vpprPast12h) || !Number.isFinite(vpprNow)) return empty;
+
+            const vpprDelta12h = vpprNow - vpprPast12h;
+            const vpprChangePercent12h =
+                vpprPast12h === 0 ? 0 : (vpprDelta12h / Math.abs(vpprPast12h)) * 100;
+
+            const vpprDivergence12h =
+                vpprDelta12h > 0 ? 'up12h' : vpprDelta12h < 0 ? 'down12h' : 'neutral';
+
+            return {
+                vpprDivergence12h,
+                vpprPast12h,
+                vpprNow,
+                vpprDelta12h,
+                vpprChangePercent12h,
+                pastItemTime: pastItem?.time, // debug: confirma que pegou 12h atrás
+                usedFallback,                  // debug: true se não achou 12h exato
+            };
+        };
 
         activeGroups.forEach(({ symbol, result }) => {
             const lastTime = lastTimestampRef.current[symbol] || 0;
@@ -91,9 +259,8 @@ export const useVpprData = (vppr) => {
                 if (!Number.isFinite(vppr) || !Number.isFinite(vpprEma)) return;
 
                 // Atualiza histórico
-                state.vpprHistory.push({ vppr, time: item.time, vpprEma});
-
-                if (state.vpprHistory.length > 12) state.vpprHistory.shift();
+                state.vpprHistory.push({ vppr, time: item.time, vpprEma });
+                if (state.vpprHistory.length > VPPR_HISTORY_WINDOW) state.vpprHistory.shift();
 
                 // ====================== BANDAS DE TENDÊNCIA ======================
                 const percentage = Math.abs(vpprEma) * 0.001; // Bandas acima ou abaixo do ema vppr
@@ -199,100 +366,43 @@ export const useVpprData = (vppr) => {
                 // ANÁLISE DE TENDÊNCIA DO VOLUME - VERSÃO OTIMIZADA
                 // ================================================================
                 let volumeEmaSignal = null;
-                const analyzeVolumeTrend = (history, windowSize = 12) => {
-                    // Usa vpprEma diretamente (valor pré-calculado) em vez de recalcular a EMA
-                    if (!history || history.length < windowSize) {
-                        return {
-                            signal: 'Insufficient Data',
-                            direction: 'neutral',
-                            strength: 0,
-                            emaChange: 0,
-                            slopePercent: 0
-                        };
-                    }
-
-                    const recent = history.slice(-windowSize);
-                    const values = recent.map(x => Number(x.vpprEma ?? x.vppr ?? 0));
-                    const valuesMacdVppr = recent.map(x => Number(x.vpprMacd ?? 0));
-
-                    if (values.length < 2 || valuesMacdVppr.length < 2) {
-                        return {
-                            signal: 'Insufficient Data',
-                            direction: 'neutral',
-                            strength: 0,
-                            emaChange: 0,
-                            slopePercent: 0
-                        };
-                    }
-
-                    const firstVal = values[0];
-                    const lastVal = values[values.length - 1];
-
-                    // Proteção contra divisão por zero
-                    const emaChange = firstVal === 0 ? 0 : ((lastVal - firstVal) / Math.abs(firstVal)) * 100;
-
-                    // Calcula slope (regressão linear simples) sobre a série de vpprEma
-                    const n = values.length;
-                    const xValues = Array.from({ length: n }, (_, i) => i);
-                    const sumX = xValues.reduce((a, b) => a + b, 0);
-                    const sumY = values.reduce((a, b) => a + b, 0);
-                    const sumXY = xValues.reduce((a, b, i) => a + b * values[i], 0);
-                    const sumX2 = xValues.reduce((a, b) => a + b * b, 0);
-                    const denom = (n * sumX2 - sumX * sumX) || 1;
-                    const slope = (n * sumXY - sumX * sumY) / denom;
-                    const slopePercent = firstVal === 0 ? 0 : (slope / Math.abs(firstVal)) * 100;
-
-                    // Consistência usando últimos 3 valores de vpprEma
-                    const lastThree = values.slice(-3);
-                    const isConsistentlyIncreasing = lastThree.length < 2 ? false : lastThree.every((val, idx, arr) => idx === 0 || val > arr[idx - 1]);
-                    const isConsistentlyDecreasing = lastThree.length < 2 ? false : lastThree.every((val, idx, arr) => idx === 0 || val < arr[idx - 1]);
-
-                    //============================================//============================================//
-
-                    // Decisão de sinal 
-                    const MIN_CHANGE = 0.03; // 0.3% mínima
-                    const MIN_SLOPE = 0.0009; // 0.005% mínima / 0.0008
-
-                    let signal = 'Volume Stable';
-                    let direction = 'neutral';
-                    let strength = 0;
-
-                    if (Math.abs(emaChange) >= MIN_CHANGE && Math.abs(slopePercent) >= MIN_SLOPE) {
-                        if (emaChange > 0 && slopePercent > 0 && isConsistentlyIncreasing) {
-                            signal = 'Volume BUY Increasing';
-                            direction = 'up';
-                            strength = Math.min(Math.abs(emaChange) / 5, 100);
-                        } else if (emaChange < 0 && slopePercent < 0 && isConsistentlyDecreasing) {
-                            signal = 'Volume SELL Increasing';
-                            direction = 'down';
-                            strength = Math.min(Math.abs(emaChange) / 5, 100);
-                        } else if (emaChange > 0) {
-                            signal = 'Volume BUY Weakly Increasing';
-                            direction = 'up_weak';
-                            strength = Math.min(Math.abs(emaChange) / 10, 50);
-                        } else if (emaChange < 0) {
-                            signal = 'Volume SELL Weakly Increasing';
-                            direction = 'down_weak';
-                            strength = Math.min(Math.abs(emaChange) / 10, 50);
-                        }
-                    }
-
-                    return {
-                        signal,
-                        direction,
-                        strength,
-                        emaChange,
-                        slopePercent,
-                        lastEma: lastVal,
-                        firstEma: firstVal,
-                        isConsistent: isConsistentlyIncreasing || isConsistentlyDecreasing
-                    };
-                };
-
                 const volumeTrend = analyzeVolumeTrend(state.vpprHistory);
-
                 // Atualiza o estado
                 volumeEmaSignal = volumeTrend.signal;
+
+                const vpprDivergence = analyzeVpprDivergence12h(state.vpprHistory, item.time, 12);
+                // ================================================================
+                // Detecta divergência entre o sinal atual (volume/trend) e o contexto de 12h
+                // Ex.: EMA diz BUY, mas VPPR 12h está caindo -> possível falso rompimento
+                // ================================================================
+                const signalDirection = volumeTrend?.direction; // 'up' | 'down' | 'up_weak' | 'down_weak' | 'neutral'
+                let divergenceWithSignal = null;
+                if (
+                    (signalDirection === 'up' || signalDirection === 'up_weak') &&
+                    vpprDivergence.vpprDivergence12h === 'down12h'
+                ) {
+                    divergenceWithSignal = 'bullishSignal_bearishContext';
+                } else if (
+                    (signalDirection === 'down' || signalDirection === 'down_weak') &&
+                    vpprDivergence.vpprDivergence12h === 'up12h'
+                ) {
+                    divergenceWithSignal = 'bearishSignal_bullishContext';
+                } else if (
+                    (signalDirection === 'up' || signalDirection === 'up_weak') &&
+                    vpprDivergence.vpprDivergence12h === 'up12h'
+                ) {
+                    divergenceWithSignal = 'aligned_bullish';
+                } else if (
+                    (signalDirection === 'down' || signalDirection === 'down_weak') &&
+                    vpprDivergence.vpprDivergence12h === 'down12h'
+                ) {
+                    divergenceWithSignal = 'aligned_bearish';
+                }
+
+                state.vpprDivergence = {
+                    ...vpprDivergence,
+                    divergenceWithSignal,
+                };
 
                 // ================================================================
                 // GERAÇÃO DE SINAIS
@@ -379,7 +489,13 @@ export const useVpprData = (vppr) => {
                                 { name: "time", value: item.time },
                                 { name: "vppr", value: vppr },
                                 { name: "vppr_ema", value: vpprEma },
-                                { name: "volumeEmaSignal", value: volumeEmaSignal }
+                                { name: "volumeEmaSignal", value: volumeEmaSignal },
+
+                                { name: "vpprDivergence12h", value: vpprDivergence.vpprDivergence12h },
+                                { name: "vpprPast12h", value: vpprDivergence.vpprPast12h },
+                                { name: "vpprChangePercent12h", value: vpprDivergence.vpprChangePercent12h },
+                                { name: "vpprDelta12h", value: (vpprDivergence.vpprDelta12h).toFixed(2) },
+                                { name: "divergenceWithSignal", value: divergenceWithSignal },
                             ]
                         };
 
@@ -396,15 +512,14 @@ export const useVpprData = (vppr) => {
 
                         nextVpprHistory[symbol].push(signalData);
 
-                        if (nextVpprHistory[symbol].length > 10) {
-                            nextVpprHistory[symbol] = nextVpprHistory[symbol].slice(-10);
+                        if (nextVpprHistory[symbol].length > 5) {
+                            nextVpprHistory[symbol] = nextVpprHistory[symbol].slice(-5);
                         }
                     }
 
                     state.lastSignalState = type;
                 });
 
-                // O MACD muda a cada candle, mesmo quando nenhum novo evento de
                 // tendência ou volume é criado. Mantém o último snapshot atual.
                 const lastSignal = nextVpprHistory[symbol]?.at(-1);
                 if (lastSignal?.signals) {
@@ -413,6 +528,11 @@ export const useVpprData = (vppr) => {
                         vppr,
                         vppr_ema: vpprEma,
                         volumeEmaSignal,
+                        vpprDivergence12h: vpprDivergence.vpprDivergence12h,
+                        vpprPast12h: vpprDivergence.vpprPast12h,
+                        vpprChangePercent12h: vpprDivergence.vpprChangePercent12h,
+                        vpprDelta12h: (vpprDivergence.vpprDelta12h).toFixed(2),
+                        divergenceWithSignal,
                     };
 
                     const signalNames = new Set(lastSignal.signals.map(signal => signal.name));
@@ -445,6 +565,8 @@ export const useVpprData = (vppr) => {
         vpprDataRef.current = signalsArray;
         setVpprSignals(signalsArray);
     }, [vpprGroups]);
+
+    console.log('vpprSignals:', vpprSignals)
 
     return { vpprDataRef, vpprSignals };
 };

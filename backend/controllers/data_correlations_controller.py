@@ -72,7 +72,7 @@ def data_correlations():
             correlated_assets[sym] = (
                 sorted_corr[sorted_corr > 0]
                 .sort_values(ascending=False)
-                .head(3)
+                .head(10)
             )
         else:
             correlated_assets[sym] = pd.Series(dtype=float)
@@ -106,7 +106,7 @@ def _get_index_data(symbol, time, mode, total, start, end):
 def index_correlated(time, mode, total=10000, start=None, end=None):
     correlated_assets = get_all_correlated_assets() or {}
     selected_assets = {
-        symbol: assets[assets > 0].sort_values(ascending=False).head(3)
+        symbol: assets[assets > 0].sort_values(ascending=False).head(10)
         for symbol, assets in correlated_assets.items()
     }
     correlation_index = {symbol: [] for symbol in selected_assets}

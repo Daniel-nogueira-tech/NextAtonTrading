@@ -1087,7 +1087,7 @@ const GraphicsRenko = () => {
   const vppr = useEngineFeed('vppr')
   const schrodinger = useEngineFeed('schrodinger')
   const fullPrice = useEngineFeed('fullPrice')
-  const fullPriceIndex = useEngineFeed('fullPriceIndex')
+  //const fullPriceIndex = useEngineFeed('fullPriceIndex')
 
   const {
     activeSymbol,
@@ -1451,8 +1451,8 @@ const GraphicsRenko = () => {
     buildLivePriceProjection(selectedFullPriceMarket, renkoCandles)
   ), [selectedFullPriceMarket, renkoCandles])
   const selectedFullPriceIndexMarket = React.useMemo(() => (
-    selectMarketBySymbol(fullPriceIndex, activeSymbol)
-  ), [fullPriceIndex, activeSymbol])
+    selectMarketBySymbol(fullPrice, activeSymbol)
+  ), [fullPrice, activeSymbol])
   const primaryLivePriceProjection = React.useMemo(() => (
     buildLivePriceProjection(selectedFullPriceIndexMarket, primaryRenkoCandles)
   ), [selectedFullPriceIndexMarket, primaryRenkoCandles])

@@ -20,8 +20,7 @@
   --signal-color-vppr-trend: gray;
   --signal-color-vppr-major: gray;
   --signal-color-vppr-ema: gray;
-  --signal-color-vppr-macd: gray;
-  --signal-color-vppr-macd-close: gray;
+  --signal-color-vppr-delta: gray;
   --signal-color-amrsi: gray;
   --signal-color-kinetic: gray;
   --signal-color-potential: gray;
@@ -360,10 +359,13 @@
 }
 
 @keyframes signalPulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 0.2;
     transform: scale(1);
   }
+
   50% {
     opacity: 0.5;
     transform: scale(1.2);
@@ -395,9 +397,9 @@
   box-shadow: 0 0 8px var(--signal-color-vppr-ema);
 }
 
-.signal-circle--vppr-macd {
-  background-color: var(--signal-color-vppr-macd);
-  box-shadow: 0 0 8px var(--signal-color-vppr-macd);
+.signal-circle--vppr-delta {
+  background-color: var(--signal-color-vppr-delta);
+  box-shadow: 0 0 8px var(--signal-color-vppr-delta);
 }
 
 .signal-circle--amrsi {

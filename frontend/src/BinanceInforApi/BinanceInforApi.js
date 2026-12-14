@@ -3,6 +3,7 @@ import axios from 'axios';
 const symbolInfoCache = new Map();
 
 // ==============================|Função para calcular tamanho do lote e risco da operação|============================== //
+const BINANCE_BASE = 'https://data-api.binance.vision';
 export const getSymbolInfo = async (lastSignal) => {
     const symbol = String(lastSignal?.symbol || '').trim().toUpperCase();
     if (!symbol) return null;
@@ -11,7 +12,7 @@ export const getSymbolInfo = async (lastSignal) => {
     if (cachedInfo) return cachedInfo;
 
     //  Passando o parâmetro diretamente na URL (mais simples)
-    const url = `https://api.binance.com/api/v3/exchangeInfo?symbol=${symbol}`;
+    const url = `${BINANCE_BASE}/api/v3/exchangeInfo?symbol=${symbol}`;
 
     const infoPromise = axios.get(url)
         .then(response => {

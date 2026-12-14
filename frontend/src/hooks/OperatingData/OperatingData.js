@@ -1506,7 +1506,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: TrendPivot.closePrice },
               { name: "time", value: naturalRally.closeTime },
-              { name: "stop", value: sellExit },
+              { name: "stop-exit", value: sellExit },
               { name: "type", value: "PIVOT_EXIT_BUY_TREND" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }
@@ -1531,7 +1531,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: TrendPivot.closePrice },
               { name: "time", value: naturalRally.closeTime },
-              { name: "stop", value: buyExit },
+              { name: "stop_exit", value: buyExit },
               { name: "type", value: "PIVOT_EXIT_SELL_TREND" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }
@@ -1573,7 +1573,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: pivoRallySecExit.closePrice },
               { name: "time", value: rallySecundaria.closeTime },
-              { name: "stop", value: sellExit },
+              { name: "stop_exit", value: sellExit },
               { name: "type", value: "PIVOT_EXIT_BUY_SEC" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }
@@ -1595,7 +1595,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: pivoRallySecExit.closePrice },
               { name: "time", value: rallySecundaria.closeTime },
-              { name: "stop", value: buyExit },
+              { name: "stop_exit", value: buyExit },
               { name: "type", value: "PIVOT_EXIT_SELL_SEC" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }
@@ -1635,7 +1635,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: pivoRallySecExit.closePrice },
               { name: "time", value: naturalRally?.closeTime },
-              { name: "stop", value: sellExit },
+              { name: "stop_exit", value: sellExit },
               { name: "type", value: "PIVOT_EXIT_BUY_SEC" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }
@@ -1657,7 +1657,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: pivoRallySecExit.closePrice },
               { name: "time", value: naturalRally?.closeTime },
-              { name: "stop", value: buyExit },
+              { name: "stop_exit", value: buyExit },
               { name: "type", value: "PIVOT_EXIT_SELL_SEC" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }
@@ -1695,7 +1695,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: rallySecExit?.closePrice },
               { name: "time", value: rallySecundaria?.closeTime },
-              { name: "stop", value: sellExit },
+              { name: "stop_exit", value: sellExit },
               { name: "type", value: "PIVOT_EXIT_BUY_SEC" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }
@@ -1717,7 +1717,7 @@ export const useOperatingData = (trend) => {
             setRetestPoints([
               { name: "pivot", value: rallySecExit.closePrice },
               { name: "time", value: rallySecundaria.closeTime },
-              { name: "stop", value: buyExit },
+              { name: "stop_exit", value: buyExit },
               { name: "type", value: "PIVOT_EXIT_SELL_SEC" },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high }

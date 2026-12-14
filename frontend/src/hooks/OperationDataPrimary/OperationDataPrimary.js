@@ -1,4 +1,3 @@
-// operatingData.js
 import { useEffect, useMemo, useRef, useContext, useState } from 'react'
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics'
 import { useEngineFeed } from '../../engine/useEngine.js';
@@ -26,6 +25,27 @@ const parseTimestamp = (time) => {
   return isNaN(parsed) ? 0 : parsed
 }
 
+// Extrai só o dia (YYYY-MM-DD) de um timestamp/candle
+const getDayKey = (time) => {
+  if (!time) return null
+  if (typeof time === 'number') {
+    const d = new Date(time)
+    return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10)
+  }
+  const str = String(time)
+  // Formatos tipo "2020-12-31 21:20:00" ou "2020-12-31T21:20:00"
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/)
+  if (match) return match[1]
+  const parsed = new Date(str)
+  return isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10)
+}
+
+const getDayKeyOffset = (dayKey, offset) => {
+  const d = new Date(`${dayKey}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + offset)
+  return d.toISOString().slice(0, 10)
+}
+
 // Normaliza o fullPrice em um mapa { symbol: candlesOrdenados }
 const buildCandlesBySymbol = (fullPrice) => {
   if (!fullPrice) return {}
@@ -45,26 +65,6 @@ const buildCandlesBySymbol = (fullPrice) => {
   })
 
   return bySymbol
-}
-
-// Extrai o 5º fechamento anterior a partir dos movements do trendGroups
-const getFifthCloseFromMovements = (movements) => {
-  if (!Array.isArray(movements) || movements.length === 0) return null
-
-  // Ordena cronologicamente para garantir consistência
-  const sorted = [...movements].sort(
-    (a, b) => parseTimestamp(a.closeTime) - parseTimestamp(b.closeTime)
-  )
-
-  // Precisa de pelo menos 5 candles para pegar o 5º a partir do fim
-  if (sorted.length < 5) return null
-
-  // 5º fechamento anterior ao último => índice length - 5
-  // (se quiser "5 candles atrás contando o atual", use length - 4)
-  const reference = sorted[sorted.length - 5]
-  const close = Number(reference?.closePrice)
-
-  return Number.isFinite(close) ? { closePrice: close, closeTime: reference.closeTime } : null
 }
 
 // ======================|ALGORITMO SIMPLIFICADO|====================== //
@@ -99,30 +99,45 @@ export const useOperatingDataPrimary = (trend) => {
     const candlesBySymbol = buildCandlesBySymbol(fullPriceIndex)
     const nextHistory = {}
 
-    activeGroups.forEach(({ symbol, movements }) => {
-      // 🔎 Referência: 5º fechamento vindo do trendGroups
-      const reference = getFifthCloseFromMovements(movements)
-      if (!reference) return
-
-      // 🔎 Último fechamento ao vivo vindo do fullPrice
+    activeGroups.forEach(({ symbol }) => {
       const candles = candlesBySymbol[symbol]
       if (!candles || candles.length === 0) return
+
+      // 🔎 Último candle (fechamento atual / mais recente)
       const lastCandle = candles[candles.length - 1]
       const lastClose = Number(lastCandle?.Fechamento)
       if (!Number.isFinite(lastClose)) return
 
-      const referenceClose = reference.closePrice
-      console.log('referenceClose',referenceClose)
-      if (!Number.isFinite(referenceClose)) return
+      const currentDayKey = getDayKey(lastCandle.Tempo)
+      if (!currentDayKey) return
 
-      // 🔎 Comparação com o 5º fechamento anterior (referência do trend)
+      // 🔎 Fechamento do dia anterior:
+      // último candle cujo dia seja DIFERENTE do dia atual (o mais recente antes dele)
+      const targetDay = getDayKeyOffset(currentDayKey, -1)  // D-1 exato
+
+      let previousDayClose = null
+      for (let i = candles.length - 1; i >= 0; i--) {
+        const c = candles[i]
+        if (getDayKey(c?.Tempo) === targetDay) {
+          previousDayClose = Number(c?.Fechamento)
+          break
+        }
+      }
+
+      if (!Number.isFinite(previousDayClose) || previousDayClose === 0) return
+
+      const referenceClose = previousDayClose
+
+      // 🔎 Variação percentual em relação ao fechamento do dia anterior
+      const variation = ((lastClose - referenceClose) / referenceClose) * 100
+
+      // Igualdade exata não gera sinal
       const isAbove = lastClose > referenceClose
       const isBelow = lastClose < referenceClose
-      // Se for igual, não gera sinal (evita ruído)
       if (!isAbove && !isBelow) return
 
       // ✅ type: aboveClose (subindo) | belowClose (caindo)
-      const type = isAbove ? 'aboveClose' : 'belowClose'
+      const type = isAbove ? 'Positive variation' : 'Negative variation'
       // ✅ trend: alta/baixa coerente com a comparação
       const direction = isAbove ? 'Tendência Alta' : 'Tendência Baixa'
 
@@ -134,8 +149,9 @@ export const useOperatingDataPrimary = (trend) => {
       const operation = [
         { name: 'symbol', value: symbol },
         { name: 'time', value: lastCandle.Tempo },
-        { name: 'type', value: type },            // aboveClose | belowClose
-        { name: 'trend', value: direction },       // Tendência Alta | Tendência Baixa
+        { name: 'type', value: type },          // aboveClose | belowClose
+        { name: 'trend', value: direction },     // Tendência Alta | Tendência Baixa
+        { name: 'variation', value: Number(variation.toFixed(4)) }, // % vs. fechamento anterior
       ]
 
       nextHistory[symbol] = [{ id: signalId, operation }]
@@ -160,6 +176,7 @@ export const useOperatingDataPrimary = (trend) => {
     retestPointsStatePrimaryRef.current = toOperationsArray(nextHistory)
     setRetestPointsState(retestPointsStatePrimaryRef.current)
   }, [trendGroups, fullPriceIndex])
+
 
   return { retestPointsStatePrimaryRef, retestPoints }
 }
