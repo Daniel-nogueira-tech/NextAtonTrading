@@ -163,7 +163,7 @@ const IndicatorPanel = ({
     const formatValue = (value) => (
         Number.isFinite(value) ? value.toFixed(3) : 'sem dados'
     )
-    console.log('lastVppr>>>>>:', lastVppr?.vpprDivergence12h)
+
     const signalColors = {
         '--signal-color-trend': colorMapTrend[lastTrend?.type] || 'gray',
         '--signal-color-trend-primary': lastTrendPrimary?.variation > 0 ? 'green' : 'red',

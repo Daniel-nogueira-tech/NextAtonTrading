@@ -1,9 +1,8 @@
 import pandas as pd
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
-from utils.klines import get_klines
 from controllers.symbols_controller import get_stored_symbols
-from controllers.data_to_simulation_controllers import get_klines_data_simulation
+from controllers.trend_clarifications_controllers import trend_clarifications_atr
 
 
 def _get_open(kline):
@@ -64,6 +63,18 @@ def _get_accumulation_period_key(kline, accumulation_period):
 
 
 # Calcula Vppr
+def _get_movement_close(movement):
+    return float(movement["closePrice"])
+
+
+def _get_movement_volume(movement):
+    return float(movement.get("volume", 0.0))
+
+
+def _get_movement_time(movement):
+    return str(movement["closeTime"])
+
+
 def calculate_vppr(klines, accumulation_period="month"):
     if accumulation_period not in ("week", "month", "all"):
         raise ValueError("accumulation_period deve ser 'week', 'month' ou 'all'")
@@ -72,24 +83,49 @@ def calculate_vppr(klines, accumulation_period="month"):
     vppr_acumulado = 0
     vppr_simple = []
     current_period = None
+    previous_close = None
 
     for i, k in enumerate(klines):
+        is_movement = isinstance(k, dict) and "closePrice" in k
+
         if accumulation_period != "all":
-            candle_period = _get_accumulation_period_key(k, accumulation_period)
+            if is_movement:
+                candle_datetime = _get_datetime({
+                    "Tempo": _get_movement_time(k),
+                })
+                if accumulation_period == "week":
+                    iso_calendar = candle_datetime.isocalendar()
+                    candle_period = iso_calendar.year, iso_calendar.week
+                else:
+                    candle_period = candle_datetime.year, candle_datetime.month
+            else:
+                candle_period = _get_accumulation_period_key(k, accumulation_period)
             if candle_period != current_period:
                 vppr_acumulado = 0
                 current_period = candle_period
 
-        open_price = _get_open(k)
-        close_price = _get_close(k)
-        volume = _get_volume(k)
+        if is_movement:
+            close_price = _get_movement_close(k)
+            volume = _get_movement_volume(k)
 
-        delta = close_price - open_price
-        vppr_candle = abs(delta) * volume
+            if previous_close is None:
+                vppr_candle = 0.0
+            else:
+                vppr_candle = volume * previous_close
+                if close_price < previous_close:
+                    vppr_candle *= -1
 
-        if close_price < open_price:
-            vppr_candle *= -1
+            previous_close = close_price
+        else:
+            open_price = _get_open(k)
+            close_price = _get_close(k)
+            volume = _get_volume(k)
 
+            delta = close_price - open_price
+            vppr_candle = abs(delta) * volume
+
+            if close_price < open_price:
+                vppr_candle *= -1
 
         vppr_acumulado += (vppr_candle / 1000)
 
@@ -99,58 +135,55 @@ def calculate_vppr(klines, accumulation_period="month"):
     return vppr_values, vppr_simple
 
 
-def _calculate_vppr_macd(vppr_values):
-    """Retorna a linha MACD normalizada do próprio VPPR para cada candle."""
-    if not vppr_values:
-        return []
-
-    vppr_series = pd.Series(vppr_values)
-    fast_ema = vppr_series.ewm(span=10, adjust=False).mean()
-    slow_ema = vppr_series.ewm(span=200, adjust=False).mean()
-    macd_line = fast_ema - slow_ema
-    return macd_line.astype(float).tolist()
-
-
-
 def _get_vppr_single(symbol, modo="real", time="5m", total=5000, accumulation_period="month"):
-    try:
-        if modo == "simulation":
-            klines = get_klines_data_simulation(symbol)
-        else:
-            klines = get_klines(symbol=symbol, interval=time, total=total)
-    except Exception as e:
-        print(f"❌ Erro ao buscar dados: {str(e)}")
+    trend_results = trend_clarifications_atr(
+        symbols=symbol,
+        time=time,
+        mode=modo,
+    )
+
+    movements = []
+    for block in trend_results:
+        if str(block.get("symbol", "")).upper() == str(symbol).upper():
+            movements = block.get("movements") or []
+            break
+
+    if not movements and trend_results:
+        movements = trend_results[0].get("movements") or []
+
+    if not movements:
         return []
 
-    if not klines:
-        return []
-
-    vppr_values, vppr_simple  = calculate_vppr(klines, accumulation_period=accumulation_period)
+    vppr_values, vppr_simple = calculate_vppr(
+        movements,
+        accumulation_period=accumulation_period,
+    )
 
     # transforma em Series
     vppr_series = pd.Series(vppr_values)
     # EMA do VPPR
-    vppr_ema = vppr_series.ewm(span=144, adjust=False).mean() # calcula média móvel exponencial com período de 96 (1 dia para gráficos de 15m)
-    vppr_macd = _calculate_vppr_macd(vppr_values)
+    vppr_ema = vppr_series.ewm(span=96, adjust=False).mean() # calcula média móvel exponencial com período de 96 (1 dia para gráficos de 15m)
 
     # formatar datas e price
     result = []
-    for i, k in enumerate(klines):
+    previous_close = None
+    for i, movement in enumerate(movements):
+        close_price = _get_movement_close(movement)
+        open_price = previous_close if previous_close is not None else close_price
+        previous_close = close_price
+
         result.append(
             {
-                "time": _get_time(k),
+                "time": _get_movement_time(movement),
                 "vppr": round(vppr_values[i], 2),
                 "vppr_ema": round(vppr_ema.iloc[i], 2),
-                "vppr_macd": round(vppr_macd[i], 2) if i < len(vppr_macd) else None,
                 "wave_function":round(vppr_simple[i], 2) if i < len(vppr_simple) else None,
-                "open": round(_get_open(k), 2),
-                "close": round(_get_close(k), 2),
-                "volume": round(_get_volume(k), 2),
+                "open": round(open_price, 2),
+                "close": round(close_price, 2),
+                "volume": round(_get_movement_volume(movement), 2),
                 "type": "buy" if vppr_simple[i] > 0 else "sell",
             }
         )
-
-
     return result
 
 def get_vppr(symbols=None, symbol=None, modo="real", time="5m", accumulation_period="month"):

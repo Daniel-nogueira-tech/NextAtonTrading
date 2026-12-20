@@ -297,7 +297,8 @@ export const useOperatingData = (trend) => {
         let ultimoTopoAlta = null;
         let ultimoFundoBaixa = null;
         let foundNaturalReaction = false;
-        let foundReactSecondary = false;
+        let foundReactSecondaryUp = false;
+        let foundReactSecondaryDown = false;
         let pivoReversaoAlta = null;
         let pivoReversaoBaixa = null;
 
@@ -426,13 +427,17 @@ export const useOperatingData = (trend) => {
           const movement = movements[i];
           const type = movement.tipo;
 
-          if (type.includes('Reação secundária') && !foundReactSecondary) {
-            foundReactSecondary = true;
+          if (type.includes('Reação secundária') || type.includes('Tendência Alta') && !foundReactSecondaryUp) {
+            foundReactSecondaryUp = true;
+            continue;
+          }
+          if (type.includes('Reação secundária') || type.includes('Tendência Baixa') && !foundReactSecondaryDown) {
+            foundReactSecondaryDown = true;
             continue;
           }
 
           // -------------------------/alta/-------------------------//
-          if (foundReactSecondary && type.includes('Rally Natural')) {
+          if (foundReactSecondaryUp && type.includes('Rally Natural')) {
             pivoReversaoAlta = {
               closePrice: movement.closePrice,
               closeTime: movement.closeTime,
@@ -444,8 +449,7 @@ export const useOperatingData = (trend) => {
           };
 
           // -------------------------/Baixa/-------------------------//
-
-          if (foundReactSecondary && type.includes('Reação Natural')) {
+          if (foundReactSecondaryDown && type.includes('Rally Natural')) {
             pivoReversaoBaixa = {
               closePrice: movement.closePrice,
               closeTime: movement.closeTime,
@@ -899,7 +903,6 @@ export const useOperatingData = (trend) => {
           state.lastTrendEntry = trendEntry
         }
       }
-      console.log('>>>>>>>>>>>a', trendEntry)
 
       // ======================|PEGA OS PONTOS DE PIVÔ|====================== //
       // **Reteste último Pivo em uma tendência 
@@ -920,7 +923,7 @@ export const useOperatingData = (trend) => {
       const pivoRallyPrimary = state.rallyPivot[state.rallyPivot.length - 1];
 
       // **Reteste em pivo logo depois de uma reversão
-      const pivoRallySecReversion = state.pivoReversion[state.pivoReversion.length - 2];
+      const pivoRallySecReversion = state.pivoReversion[state.pivoReversion.length - 1];
 
       // **Reteste de pivo rally secundário para saída
       const pivoRallySecExit = state.rallyPivotSec[state.rallyPivotSec.length - 1];
@@ -1090,7 +1093,7 @@ export const useOperatingData = (trend) => {
       };
 
       // ======================|RETEST NO PIVO DE RALLY secundário|====================== //
-      if (pivoRallySecReversion && naturalReaction && canExecuteReaction && useRallyRef.current && !state.executeEntrieRallyReverse) {
+      if (pivoRallySecReversion && naturalReaction && canExecuteReaction && !state.executeEntrieRallyReverse) {
         const limite = pivoRallySecReversion.limite;
         const tolerance = limite / 2.5;
         const high = pivoRallySecReversion.closePrice + tolerance;
@@ -1113,7 +1116,7 @@ export const useOperatingData = (trend) => {
               { name: "time", value: naturalReaction.closeTime },
               { name: "buy", value: buyPoint },
               { name: "stop", value: sellPoint },
-              { name: "type", value: "PIVOT_BUY_RALLY_REVERSE" },
+              { name: "type", value: "PIVOT_BUY_RALLY" },
               { name: "limite", value: limite },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high },
@@ -1140,7 +1143,7 @@ export const useOperatingData = (trend) => {
               { name: "time", value: naturalReaction.closeTime },
               { name: "sell", value: sellPoint },
               { name: "stop", value: buyPoint },
-              { name: "type", value: "PIVOT_SELL_RALLY_REVERSE" },
+              { name: "type", value: "PIVOT_SELL_RALLY" },
               { name: "limite", value: limite },
               { name: "BandLow", value: low },
               { name: "BandHigh", value: high },
@@ -1911,7 +1914,6 @@ export const useOperatingData = (trend) => {
         };
       };
 
-
       // ======================|Entrada em uma tendência parcial|======================//
       if (trendEntry) {
         const timeId = trendEntry?.closeTime;
@@ -1976,7 +1978,6 @@ export const useOperatingData = (trend) => {
     pontsPartialRef.current = toOperationsArray(nextPartialHistory);
     setRetestPointsState(retestPointsStateRef.current)
     setPartialPointsState(pontsPartialRef.current)
-    console.log('pontsPartialRef', pontsPartialRef.current)
 
   }, [trendGroups]);
 

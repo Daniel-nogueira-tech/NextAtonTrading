@@ -62,10 +62,13 @@ const createTradeMarker = (signal, candles, timeCache, isExit = false) => {
     position: isBuy ? (isExit ? 'aboveBar' : 'belowBar') : (isExit ? 'belowBar' : 'aboveBar'),
     color: isBuy ? (isExit ? '#ff4f4f' : '#22c55e') : (isExit ? '#22ab94' : '#ef4444'),
     shape: isBuy !== isExit ? 'arrowUp' : 'arrowDown',
-    text: `${isExit ? 'Exit' : 'Entry'} ${isBuy ? 'buy' : 'sell'}${price ? ` ${price}` : ''}`,
+    text: `${isExit ? 'Exit' : 'Entry'} ${isBuy ? 'buy' : 'sell'}${price.toFixed(2) ? ` ${price.toFixed(2)}` : ''}`,
   }
 }
 
+// ========================================//
+// Adiciona setas no gráfico
+// ========================================//
 export const buildCompletedTradeMarkers = (signals = [], candles = [], timeCache) => {
   const markers = []
   let openTrade = null

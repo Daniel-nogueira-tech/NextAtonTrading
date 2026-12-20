@@ -6,6 +6,7 @@ from scipy.stats import gaussian_kde
 from scipy.signal import find_peaks
 from scipy.ndimage import gaussian_filter1d
 from controllers.trend_clarifications_controllers import trend_clarifications_atr
+from controllers.trend_primary_clarifications_controllers import trend_primary_clarifications_atr
 
 
 def normalize_data(data):
@@ -186,7 +187,7 @@ def calculate_planck_constant(orders, alpha=0.1):
 # ===============Evolução de função de onda Ψ==============#
 def evolve_wave_function(orders,
                          window=20,
-                         min_window=1):
+                         min_window=10):
     """
     Probabilidade frequentista simples de subida/queda numa janela móvel.
 
@@ -281,7 +282,7 @@ def power_surges(orders, smooth=1, prominence=0.20):
 
 # ================Colapso da função de onda================#
 def _calculate_schrodinger(orders):
-    peaks = power_surges(orders, smooth=1, prominence=0.65)
+    peaks = power_surges(orders, smooth=1, prominence=0.60)
 
     higher_probability = wave_function(orders)
 
@@ -313,7 +314,7 @@ def _calculate_schrodinger(orders):
         })
 
     # Evolução da função de onda com time
-    evolution_series = evolve_wave_function(orders, window=100)
+    evolution_series = evolve_wave_function(orders, window=200)
     for i, e in enumerate(evolution_series):
         e["time"] = orders[i]["time"].strftime("%Y-%m-%d %H:%M:%S")
 
@@ -334,12 +335,12 @@ def get_schrodinger(
     time="5m",
 ): 
     """Calcula o modelo separadamente para cada ativo recebido do VPPR."""
-    vppr_data = trend_clarifications_atr(
+    data = trend_primary_clarifications_atr(
         symbols=symbols,
         mode=mode,
         time=time,
     )
-    orders_by_symbol = normalize_data(vppr_data)
+    orders_by_symbol = normalize_data(data)
     results = {}
 
     for symbol, symbol_orders in orders_by_symbol.items():

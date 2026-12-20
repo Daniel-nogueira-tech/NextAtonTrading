@@ -439,7 +439,7 @@ const ActiveOperationOverlay = memo(({
 
     lineSeries.applyOptions({
       color: lineColor,
-      title: `${activeTrade.side === 'BUY' ? 'Compra' : 'Venda'} | ${formatSigned(pnlPercent)}%`,
+      title: `${activeTrade.side === 'BUY' ? 'BUY' : 'SELL'} | ${formatSigned(pnlPercent)}%`,
     })
 
     const entryCandle = findEntryCandle(activeTrade.signal, candles, timeCacheRef?.current)

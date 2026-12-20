@@ -36,7 +36,7 @@ import { buildCompletedTradeMarkers } from './tradeMarkers.js'
 
 const UP_COLOR = '#22AB94'
 const DOWN_COLOR = '#fc5b5b'
-const MIN_ENGINE_SPEED = 100
+const MIN_ENGINE_SPEED = 10
 const MAX_ENGINE_SPEED = 5000
 const DEFAULT_ENGINE_SPEED = 500
 // MIG-F3: keep empty signal props stable for the memoized active-operation overlay.

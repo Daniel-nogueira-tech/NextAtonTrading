@@ -6,7 +6,7 @@ from controllers.data_to_simulation_controllers import get_klines_data_simulatio
 from controllers.pivot_controller import pivots_classification
 from controllers.atr_controller import _get_atr_for_candle, calculate_atr_wilder_from_data
 from controllers.data_correlations_controller import get_correlated_index
-from controllers.macd_trend_controller import calculate_macd_ema
+
 
 # Helpers para normalizar retorno dos dados de simulação e tempo real
 def _format_candle_for_response(kline):
@@ -30,14 +30,14 @@ def _format_candle_for_response(kline):
     }
 
 # Função principal para obter as clarificações de tendência usando ATR
-def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
+def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
     print(f"Calculating trend clarifications for {symbol} with time {time} and mode {mode}")
     #  Busca os klines na Binance
     try:
         if mode == "simulation":
             # 🔁 Pega os dados do banco
             try:
-                raw_data =  get_klines_data_simulation(symbol)
+                raw_data = get_klines_data_simulation(symbol)
                 print(f"✅ Dados baixados com sucesso: {len(raw_data) if raw_data else 0} registros")
             except Exception as download_e:
                 raise ValueError(f"Não foi possível baixar dados: {str(download_e)}")
@@ -55,7 +55,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
             print(f"✅ dados formatados: {len(data)} candles")
 
         # Garante que a sequência de candles esteja ordenada pelo tempo para manter ATR e classificação sincronizados
-        data = sorted(data, key=lambda x: x["Tempo"])   
+        data = sorted(data, key=lambda x: x["Tempo"])
 
     except ValueError as e:
         print(f"❌ Erro ao buscar klines de {symbol}: {str(e)}")
@@ -74,13 +74,12 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
     # Isso evita uma segunda chamada à Binance para o mesmo ativo.
     atrs = calculate_atr_wilder_from_data(data, period=182)
     print(f"✅ ATRs calculados: {len(atrs) if atrs else 0}")
-     
+    
     if not atrs:
         raise ValueError("ATR não pôde ser calculado.")
 
-    verify_time_multiply = 6 #6
+    verify_time_multiply =  5 # 16
     atr_period = 182
-
 
     # Sincroniza o ATR com cada candle para manter a classificação alinhada à volatilidade
     # A cada iteração, limit e confirmar são recalculados com base no ATR do candle atual.
@@ -89,8 +88,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
     confir = atr / 2
     confir_round = confir
     print(f"✅ ATR inicial: {base_atr}, limite inicial: {atr}, confirmação inicial: {confir_round}")
-
-
+    
     limit = atr
 
     # Inicializa variáveis de controle
@@ -139,6 +137,8 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
     # Salvar dados completos antes da classificação
     for r in data:
         candles.append(_format_candle_for_response(r))
+
+    accumulated_volume = candles[0]["volume"]
     
     # Salva os dados completos em outra tabela antes de classificar
 
@@ -152,6 +152,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
         added_movement = False  # Controle para evitar duplicação
         cont += 1
         price = price
+        accumulated_volume += candles[i]["volume"]
         # === ESTADO INICIAL ===
         # Detecta início de tendência
         if state == "inicio":
@@ -1206,28 +1207,24 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
                         }
                     )
                     added_movement = True
-    indicator_values = calculate_macd_ema(closes)
 
-    indicators_by_time = {
-        timestamp: indicator_values[index]
-        for index, timestamp in enumerate(timestamps)
-    }
+        if added_movement:
+            movements[-1]["volume"] = accumulated_volume
+            accumulated_volume = 0
 
-    for movement in movements:
-        movement.update(indicators_by_time.get(movement["closeTime"], {}))
 
-    # Passa os dados para encontra pivôs
     point_pivot = pivots_classification(movements)
+
 
     # Cria lista de tuplas para bulk insert
     movements_to_save = []
     for m in movements:
         date = m["closeTime"]
         price = m["closePrice"]
-        tipo = m["tipo"]
+        type = m["tipo"]
         atr = m["limite"]
 
-        # Se existir pivô correspondente, adiciona dentro do objeto movement
+                # Se existir pivô correspondente, adiciona dentro do objeto movement
         # procura se existe pivô com mesmo closeTime e closePrice
         for p in point_pivot:
             if p["pivot_closeTime"] == date and abs(p["pivot_closePrice"] - price) < 1e-6:
@@ -1235,10 +1232,9 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 15000):
                 m["pivot"] = p
                 break
 
-    movements_to_save.append((date, price, tipo, atr))
-    # Salva todos os dados de uma vez
-     
-    # devolve também confirmações para o frontend
+
+        movements_to_save.append((date, price, type, atr))
+    # Mantém o formato original e adiciona a classificação de cada movimento.
     return movements
 
 def trend_primary_clarifications_atr(symbols, time="5m", mode="real"):

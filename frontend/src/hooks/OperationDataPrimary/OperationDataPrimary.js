@@ -1,3 +1,4 @@
+// operatingData.js
 import { useEffect, useMemo, useRef, useContext, useState } from 'react'
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics'
 import { useEngineFeed } from '../../engine/useEngine.js';
@@ -25,28 +26,6 @@ const parseTimestamp = (time) => {
   return isNaN(parsed) ? 0 : parsed
 }
 
-// Extrai só o dia (YYYY-MM-DD) de um timestamp/candle
-const getDayKey = (time) => {
-  if (!time) return null
-  if (typeof time === 'number') {
-    const d = new Date(time)
-    return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10)
-  }
-  const str = String(time)
-  // Formatos tipo "2020-12-31 21:20:00" ou "2020-12-31T21:20:00"
-  const match = str.match(/^(\d{4}-\d{2}-\d{2})/)
-  if (match) return match[1]
-  const parsed = new Date(str)
-  return isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10)
-}
-
-const getDayKeyOffset = (dayKey, offset) => {
-  const d = new Date(`${dayKey}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + offset)
-  return d.toISOString().slice(0, 10)
-}
-
-// Normaliza o fullPrice em um mapa { symbol: candlesOrdenados }
 const buildCandlesBySymbol = (fullPrice) => {
   if (!fullPrice) return {}
   const list = Array.isArray(fullPrice) ? fullPrice : [fullPrice]
@@ -67,7 +46,61 @@ const buildCandlesBySymbol = (fullPrice) => {
   return bySymbol
 }
 
-// ======================|ALGORITMO SIMPLIFICADO|====================== //
+const getMovementDirection = (movement) => {
+  const type = String(movement?.tipo || '')
+  if (type.includes('Tendência Alta')) return 'ALTA'
+  if (type.includes('Tendência Baixa')) return 'BAIXA'
+  return null
+}
+
+// ======================|CLASSIFICAÇÃO DE PIVÔ|====================== //
+// Retorna: { pivotType, structure, type, trend, variation }
+const classifyPivot = (pivotType, newPrice, previousPrice) => {
+  const isHigher = newPrice > previousPrice
+  const isLower = newPrice < previousPrice
+
+  if (pivotType === 'topo') {
+    if (isHigher) {
+      return {
+        pivotType: 'topo',
+        structure: 'ascendente',
+        type: 'higherHigh',
+        trend: 'Tendência Alta',
+      }
+    }
+    if (isLower) {
+      return {
+        pivotType: 'topo',
+        structure: 'descendente',
+        type: 'lowerHigh',
+        trend: 'Tendência Baixa',
+      }
+    }
+  }
+
+  if (pivotType === 'fundo') {
+    if (isHigher) {
+      return {
+        pivotType: 'fundo',
+        structure: 'ascendente',
+        type: 'higherLow',
+        trend: 'Tendência Alta',
+      }
+    }
+    if (isLower) {
+      return {
+        pivotType: 'fundo',
+        structure: 'descendente',
+        type: 'lowerLow',
+        trend: 'Tendência Baixa',
+      }
+    }
+  }
+
+  return null // igual → não classifica
+}
+
+// ======================|ALGORITMO: TOPOS E FUNDOS|====================== //
 export const useOperatingDataPrimary = (trend) => {
   const { retestPointsStatePrimaryRef } = useContext(ContextGraphics)
   const [retestPoints, setRetestPointsState] = useState(
@@ -75,19 +108,16 @@ export const useOperatingDataPrimary = (trend) => {
   )
   const fullPriceIndex = useEngineFeed('fullPriceIndex')
 
-  // Guarda o último sinal emitido por símbolo (evita duplicar a cada render)
-  const lastSignalRef = useRef({})
-
   const trendGroups = useMemo(() => normalizeTrendGroups(trend), [trend])
 
+  const symbolStateRef = useRef({})
+
   useEffect(() => {
-    // Símbolos ativos = símbolos presentes no feed de trend
     const activeGroups = trendGroups.filter(({ movements }) => movements?.length > 0)
     const activeSymbols = new Set(activeGroups.map(({ symbol }) => symbol))
 
-    // Limpa símbolos que desapareceram
-    Object.keys(lastSignalRef.current).forEach((symbol) => {
-      if (!activeSymbols.has(symbol)) delete lastSignalRef.current[symbol]
+    Object.keys(symbolStateRef.current).forEach((symbol) => {
+      if (!activeSymbols.has(symbol)) delete symbolStateRef.current[symbol]
     })
 
     if (activeSymbols.size === 0) {
@@ -99,65 +129,119 @@ export const useOperatingDataPrimary = (trend) => {
     const candlesBySymbol = buildCandlesBySymbol(fullPriceIndex)
     const nextHistory = {}
 
-    activeGroups.forEach(({ symbol }) => {
-      const candles = candlesBySymbol[symbol]
-      if (!candles || candles.length === 0) return
+    activeGroups.forEach(({ symbol, movements }) => {
+      const sortedMovements = [...movements].sort(
+        (a, b) => parseTimestamp(a.closeTime) - parseTimestamp(b.closeTime)
+      )
+      if (sortedMovements.length === 0) return
 
-      // 🔎 Último candle (fechamento atual / mais recente)
-      const lastCandle = candles[candles.length - 1]
-      const lastClose = Number(lastCandle?.Fechamento)
-      if (!Number.isFinite(lastClose)) return
-
-      const currentDayKey = getDayKey(lastCandle.Tempo)
-      if (!currentDayKey) return
-
-      // 🔎 Fechamento do dia anterior:
-      // último candle cujo dia seja DIFERENTE do dia atual (o mais recente antes dele)
-      const targetDay = getDayKeyOffset(currentDayKey, -1)  // D-1 exato
-
-      let previousDayClose = null
-      for (let i = candles.length - 1; i >= 0; i--) {
-        const c = candles[i]
-        if (getDayKey(c?.Tempo) === targetDay) {
-          previousDayClose = Number(c?.Fechamento)
-          break
+      if (!symbolStateRef.current[symbol]) {
+        symbolStateRef.current[symbol] = {
+          lastDirection: null,
+          lastTopo: null,
+          lastFundo: null,
+          lastSignalId: null,
+          topoHistory: [],
+          fundoHistory: [],
         }
       }
+      const state = symbolStateRef.current[symbol]
 
-      if (!Number.isFinite(previousDayClose) || previousDayClose === 0) return
+      sortedMovements.forEach((mov, idx) => {
+        const direction = getMovementDirection(mov)
+        if (!direction) return
 
-      const referenceClose = previousDayClose
+        const closeTime = mov.closeTime
+        if (!closeTime) return
 
-      // 🔎 Variação percentual em relação ao fechamento do dia anterior
-      const variation = ((lastClose - referenceClose) / referenceClose) * 100
+        const directionChanged = state.lastDirection !== null && state.lastDirection !== direction
 
-      // Igualdade exata não gera sinal
-      const isAbove = lastClose > referenceClose
-      const isBelow = lastClose < referenceClose
-      if (!isAbove && !isBelow) return
+        if (directionChanged) {
+          const prevMovement = sortedMovements[idx - 1]
+          const prevPrice = Number(prevMovement?.closePrice)
+          const prevTime = prevMovement?.closeTime
 
-      // ✅ type: aboveClose (subindo) | belowClose (caindo)
-      const type = isAbove ? 'Positive variation' : 'Negative variation'
-      // ✅ trend: alta/baixa coerente com a comparação
-      const direction = isAbove ? 'Tendência Alta' : 'Tendência Baixa'
+          if (Number.isFinite(prevPrice) && prevTime) {
+            // 🔺 TOPO (mudou de ALTA para BAIXA)
+            if (state.lastDirection === 'ALTA') {
+              const newTopo = { closePrice: prevPrice, closeTime: prevTime }
+              const previousTopo = state.lastTopo
+              state.topoHistory.push(newTopo)
+              if (state.topoHistory.length > 10) state.topoHistory.shift()
 
-      // ID único por (símbolo + tempo do último candle + type)
-      const signalId = `${symbol}|${parseTimestamp(lastCandle.Tempo)}|${type}`
-      if (lastSignalRef.current[symbol] === signalId) return
-      lastSignalRef.current[symbol] = signalId
+              if (previousTopo) {
+                const classification = classifyPivot('topo', newTopo.closePrice, previousTopo.closePrice)
 
-      const operation = [
-        { name: 'symbol', value: symbol },
-        { name: 'time', value: lastCandle.Tempo },
-        { name: 'type', value: type },          // aboveClose | belowClose
-        { name: 'trend', value: direction },     // Tendência Alta | Tendência Baixa
-        { name: 'variation', value: Number(variation.toFixed(4)) }, // % vs. fechamento anterior
-      ]
+                if (classification) {
+                  const signalId = `${symbol}|${classification.type}|${prevTime}|${newTopo.closePrice}`
+                  if (state.lastSignalId !== signalId) {
+                    state.lastSignalId = signalId
 
-      nextHistory[symbol] = [{ id: signalId, operation }]
+                    const operation = [
+                      { name: 'symbol',            value: symbol },
+                      { name: 'time',              value: prevTime },
+                      { name: 'pivotType',         value: classification.pivotType },   // topo
+                      { name: 'structure',         value: classification.structure },   // ascendente | descendente
+                      { name: 'type',              value: classification.type },        // higherHigh | lowerHigh
+                      { name: 'trend',             value: classification.trend },       // Tendência Alta | Baixa
+                      { name: 'closePrice',        value: newTopo.closePrice },
+                      { name: 'previousClosePrice',value: previousTopo.closePrice },
+                      { name: 'variation',         value: Number((((newTopo.closePrice - previousTopo.closePrice) / previousTopo.closePrice) * 100).toFixed(4)) },
+                    ]
+
+                    if (!nextHistory[symbol]) nextHistory[symbol] = []
+                    nextHistory[symbol].push({ id: signalId, operation })
+                  }
+                }
+              }
+
+              state.lastTopo = newTopo
+
+            // 🔻 FUNDO (mudou de BAIXA para ALTA)
+            } else if (state.lastDirection === 'BAIXA') {
+              const newFundo = { closePrice: prevPrice, closeTime: prevTime }
+              const previousFundo = state.lastFundo
+              state.fundoHistory.push(newFundo)
+              if (state.fundoHistory.length > 10) state.fundoHistory.shift()
+
+              if (previousFundo) {
+                const classification = classifyPivot('fundo', newFundo.closePrice, previousFundo.closePrice)
+
+                if (classification) {
+                  const signalId = `${symbol}|${classification.type}|${prevTime}|${newFundo.closePrice}`
+                  if (state.lastSignalId !== signalId) {
+                    state.lastSignalId = signalId
+
+                    const operation = [
+                      { name: 'symbol',            value: symbol },
+                      { name: 'time',              value: prevTime },
+                      { name: 'pivotType',         value: classification.pivotType },   // fundo
+                      { name: 'structure',         value: classification.structure },   // ascendente | descendente
+                      { name: 'type',              value: classification.type },        // higherLow | lowerLow
+                      { name: 'trend',             value: classification.trend },       // Tendência Alta | Baixa
+                      { name: 'closePrice',        value: newFundo.closePrice },
+                      { name: 'previousClosePrice',value: previousFundo.closePrice },
+                      { name: 'variation',         value: Number((((newFundo.closePrice - previousFundo.closePrice) / previousFundo.closePrice) * 100).toFixed(4)) },
+                    ]
+
+                    if (!nextHistory[symbol]) nextHistory[symbol] = []
+                    nextHistory[symbol].push({ id: signalId, operation })
+                  }
+                }
+              }
+
+              state.lastFundo = newFundo
+            }
+          }
+        }
+
+        state.lastDirection = direction
+      })
+
+      if (!nextHistory[symbol]) nextHistory[symbol] = []
     })
 
-    // ======================|FORMATAÇÃO DE SAÍDA (preservada)|====================== //
+    // ======================|FORMATAÇÃO DE SAÍDA|====================== //
     const sortOperationsByTime = (operations) =>
       [...operations].sort((a, b) => {
         const ta = a.operation.find(i => i?.name === 'time')?.value
@@ -176,7 +260,6 @@ export const useOperatingDataPrimary = (trend) => {
     retestPointsStatePrimaryRef.current = toOperationsArray(nextHistory)
     setRetestPointsState(retestPointsStatePrimaryRef.current)
   }, [trendGroups, fullPriceIndex])
-
 
   return { retestPointsStatePrimaryRef, retestPoints }
 }

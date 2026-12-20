@@ -31,9 +31,6 @@ const TYPE_RALLY_SELL = [
 
 ]
 
-const REACT_EXIT = [
-    'Reação Natural'
-]
 
 const mergeIfChanged = (previous, updates) => {
     const hasChanges = Object.entries(updates).some(([key, value]) => {
@@ -277,8 +274,8 @@ export const useOperatingInputs = (
     // Funções auxiliares para calcular bandas de tolerância
     const getTrendBandBounds = (trendItem) => {
         if (!trendItem) return { low: NaN, high: NaN };
-        const low = Number(trendItem.BandLow ?? (trendItem.pivot != null && trendItem.limite != null ? trendItem.pivot - trendItem.limite / 2 : NaN));
-        const high = Number(trendItem.BandHigh ?? (trendItem.pivot != null && trendItem.limite != null ? trendItem.pivot + trendItem.limite / 2 : NaN));
+        const low = Number(trendItem.BandLow - (trendItem.BandLow - trendItem.limite / 10) ?? (trendItem.pivot != null && trendItem.limite != null ? trendItem.pivot - trendItem.limite / 2 : NaN));
+        const high = Number(trendItem.BandHigh + (trendItem.BandHigh + trendItem.limite / 10) ?? (trendItem.pivot != null && trendItem.limite != null ? trendItem.pivot + trendItem.limite / 2 : NaN));
         return { low, high };
     };
 
@@ -921,6 +918,7 @@ export const useOperatingInputs = (
     const pendingPartialEntriesRef = useRef(new Set());
     const pendingAutomaticExitsRef = useRef(new Set());
 
+
     // LEAK-FIX-R3: release per-run histories and pending order keys after each engine reset.
     useEffect(() => {
         if (resetCounter === 0) return;
@@ -1320,34 +1318,15 @@ export const useOperatingInputs = (
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(buyTriggerPrice) &&
                 Number.isFinite(entryStop) &&
-                // primaryDirection === 'BUY' &&
-                lastSchrodinger?.evolution?.psiBuy >= 0.57 &&
                 TYPE_RALLY_BUY.includes(lastTrend?.type) &&
                 entryStop < currentPrice &&
                 currentPrice >= buyTriggerPrice &&
-                //  currentPrice <= (buyTriggerPrice + lastTrend?.limite / 2) &&
+                currentPrice <= (buyTriggerPrice + lastTrend?.limite) &&
+                //lastSchrodinger?.evolution?.psiBuy >= 0.52 &&
                 vpprDirection === 'BUY' &&
-                vpprEmaDirection === 'BUY' &&
-                Number(lastVppr?.vpprDelta12h) > 0 &&
+                //  vpprEmaDirection === 'BUY' &&
+                //Number(lastVppr?.vpprDelta12h) > 0 &&
                 !TYPE_BUY_EXIT.includes(lastTrend?.type)
-
-            console.table('entry BUY:', {
-                isSignalBlocked: !isSignalBlocked,
-                hasValidTradingFunds,
-                isNewMovement,
-                directionAllowsBuy,
-                currentPriceIsValid: Number.isFinite(currentPrice),
-                buyTriggerPriceIsValid: Number.isFinite(buyTriggerPrice),
-                entryStopIsValid: Number.isFinite(entryStop),
-                psiBuyCondition: lastSchrodinger?.evolution?.psiBuy >= 0.57,
-                rallyBuyCondition: TYPE_RALLY_BUY.includes(lastTrend?.type),
-                stopBelowPriceCondition: entryStop < currentPrice,
-                triggerReachedCondition: currentPrice >= buyTriggerPrice,
-                vpprDirectionCondition: vpprDirection === 'BUY',
-                vpprEmaDirectionCondition: vpprEmaDirection === 'BUY',
-                exitTrendCondition: !TYPE_BUY_EXIT.includes(lastTrend?.type),
-                delta: Number(lastVppr?.vpprDelta12h) > 0,
-            });
 
             const technicalSellCondition =
                 !isSignalBlocked &&
@@ -1357,47 +1336,32 @@ export const useOperatingInputs = (
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(sellTriggerPrice) &&
                 Number.isFinite(entryStop) &&
-                // primaryDirection === 'SELL' &&
-                lastSchrodinger?.evolution?.psiSell >= 0.57 &&
                 TYPE_RALLY_SELL.includes(lastTrend?.type) &&
                 entryStop > currentPrice &&
                 currentPrice <= sellTriggerPrice &&
-                //currentPrice >= (sellTriggerPrice - lastTrend?.limite / 2) &&
+                currentPrice >= (sellTriggerPrice - lastTrend?.limite) &&
+                //lastSchrodinger?.evolution?.psiSell >= 0.52 &&
                 vpprDirection === 'SELL' &&
-                vpprEmaDirection === 'SELL' &&
-                Number(lastVppr?.vpprDelta12h) < 0 &&
+                //vpprEmaDirection === 'SELL' &&
+                //Number(lastVppr?.vpprDelta12h) < 0 &&
                 !TYPE_SELL_EXIT.includes(lastTrend?.type)
 
-            /*    console.table({
-                    isSignalBlocked: !isSignalBlocked,
-                    hasValidTradingFunds,
-                    isNewMovement,
-                    directionAllowsSell,
-                    currentPriceIsValid: Number.isFinite(currentPrice),
-                    buyTriggerPriceIsValid: Number.isFinite(sellTriggerPrice),
-                    entryStopIsValid: Number.isFinite(entryStop),
-                    psiBuyCondition: lastSchrodinger?.evolution?.psiBuy >= 0.57,
-                    rallyBuyCondition: TYPE_RALLY_SELL.includes(lastTrend?.type),
-                    stopBelowPriceCondition: entryStop < currentPrice,
-                    triggerReachedCondition: currentPrice >= sellTriggerPrice,
-                    vpprDirectionCondition: vpprDirection === 'SELL',
-                    vpprEmaDirectionCondition: vpprEmaDirection === 'SELL',
-                    exitTrendCondition: !TYPE_SELL_EXIT.includes(lastTrend?.type),
-                    delta: Number(lastVppr?.vpprDelta12h) < 0,
-                });
-    */
             const entryPartialBuy =
                 !isSignalBlocked &&
                 hasValidTradingFunds &&
+                Number(flags.numberEntries) &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialBuy) &&
                 (
                     lastPartialEntry.type === 'PARTIAL_BUY' &&
-                    flags.numberEntries < 5 &&
+                    Number(flags.numberEntries) < 5 &&
                     currentPrice >= lastPartialEntry?.partialBuy &&
                     directionAllowsBuy
                 ) ||
                 (
+                    flags.isOperation &&
+                    flags.inputExecuted &&
+                    lastPrice?.Fechamento < (lastTrend?.buy + lastTrend?.limite) &&
                     lastPartialEntry.type === 'TREND_PARTIAL_BUY' &&
                     currentPrice >= lastPartialEntry?.partialBuy &&
                     flags.numberEntries >= 1 &&
@@ -1408,6 +1372,7 @@ export const useOperatingInputs = (
             const entryPartialSell =
                 !isSignalBlocked &&
                 hasValidTradingFunds &&
+                Number(flags.numberEntries) &&
                 Number.isFinite(currentPrice) &&
                 Number.isFinite(lastPartialEntry?.partialSell) &&
                 (
@@ -1417,8 +1382,11 @@ export const useOperatingInputs = (
                     directionAllowsSell
                 ) ||
                 (
+                    flags.isOperation &&
+                    flags.inputExecuted &&
                     lastPartialEntry.type === 'TREND_PARTIAL_SELL' &&
                     currentPrice <= lastPartialEntry?.partialSell &&
+                    lastPrice?.Fechamento > (lastTrend?.sell + lastTrend?.limite) &&
                     flags.numberEntries >= 1 &&
                     directionAllowsSell
                 )
@@ -1597,40 +1565,49 @@ export const useOperatingInputs = (
                 });
             }
 
+            const directionOperation = (signalsBySymbolState) =>
+                signalsBySymbolState[symbol]?.at(-1)?.action;
+
+            const actioDirectionOperation = directionOperation(signalsBySymbolState);
+
+
             //==============================|🚫EXIT|==============================//
             const conditionExitBuyMain =
-                lastPrice.Fechamento <= lastTrend?.stop_exit &&
                 flags.isOperation &&
                 flags.inputExecuted &&
-                lastTrend?.type === 'EXIT_BUY' &&
-                vpprDirection === 'SELL' &&
-                vpprEmaDirection === 'SELL' &&
-                TYPE_BUY_EXIT.includes(lastTrend?.type);
+                actioDirectionOperation === "BUY" &&
+                lastTrend?.type === "PIVOT_BREAK_SELL" &&
+                lastPrice.Fechamento <= lastTrend?.sell;
 
             const conditionExitSellMain =
-                lastPrice.Fechamento >= lastTrend?.stop_exit &&
                 flags.isOperation &&
                 flags.inputExecuted &&
-                lastTrend?.type === 'EXIT_SELL' &&
-                vpprDirection === 'BUY' &&
-                vpprEmaDirection === 'BUY' &&
-                TYPE_SELL_EXIT.includes(lastTrend?.type);
+                actioDirectionOperation == "SELL" &&
+                lastTrend?.type === "PIVOT_BREAK_BUY" &&
+                lastPrice.Fechamento >= lastTrend?.buy
 
-            const conditionExitBuyRsiAndVppr =
+            const conditionExitBuyRsi =
+                lastTrend != null &&
+                Number.isFinite(lastPrice?.Fechamento) &&
+                Number.isFinite(lastTrend?.buy) &&
+                Number.isFinite(lastTrend?.limite) &&
                 lastAmrsi?.type === 'OVERBOUGHT' &&
-                vpprDirection === 'SELL' &&
-                vpprEmaDirection === 'SELL' &&
+                lastPrice?.Fechamento > (lastTrend?.buy + lastTrend?.limite) &&
                 TYPE_BREAK.includes(lastTrend?.type)
 
-            const conditionExitSellRsiAndVppr =
+            const conditionExitSellRsi =
+                lastTrend != null &&
+                Number.isFinite(lastPrice?.Fechamento) &&
+                Number.isFinite(lastTrend?.sell) &&
+                Number.isFinite(lastTrend?.limite) &&
                 lastAmrsi?.type == 'OVERSOLD' &&
-                vpprDirection === 'BUY' &&
-                vpprEmaDirection === 'BUY' &&
+                lastPrice?.Fechamento < (lastTrend?.sell - lastTrend?.limite) &&
                 TYPE_BREAK.includes(lastTrend?.type)
-
-
+            console.log("Saída:", {
+                conditionExitSellRsi: conditionExitSellRsi,
+                conditionExitSellMain: conditionExitSellMain
+            })
             if (DEBUG) {
-                console.log(REACT_EXIT.includes(lastTrendReact?.tipo))
                 console.log('lastTrendReact:', lastTrendReact)
             }
 
@@ -1660,11 +1637,11 @@ export const useOperatingInputs = (
             if (flags.inputExecuted && flags.isOperation && flags.numberEntries > 0 && activeSide) {
                 const canExitBuy =
                     activeSide === 'BUY' &&
-                    (conditionExitBuyMain || stopHit || takeHit || conditionExitBuyRsiAndVppr);
+                    (conditionExitBuyMain || stopHit || takeHit || conditionExitBuyRsi);
 
                 const canExitSell =
                     activeSide === 'SELL' &&
-                    (conditionExitSellMain || stopHit || takeHit || conditionExitSellRsiAndVppr);
+                    (conditionExitSellMain || stopHit || takeHit || conditionExitSellRsi);
 
                 // Manual: exige clique em "exit". Automático: dispara sozinho.
                 const conditionExitBuyManual =
@@ -1769,6 +1746,7 @@ export const useOperatingInputs = (
                 return hasChanges ? { ...next } : previous;
             });
         }
+
 
         if (Object.keys(newLastTrends).length > 0) {
             setLastTrendState(previous => mergeIfChanged(previous, newLastTrends));
