@@ -152,7 +152,7 @@ export const ContextGraphicsProvider = ({ children }) => {
         exit: false,
     });
     const [balanceAndRisk, setBalanceAndRisk] = React.useState({
-        balance: '',
+        balance: 100,
         risk: 1
     });
     const [orderStop, setOrderStop] = React.useState('');

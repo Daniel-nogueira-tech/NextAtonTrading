@@ -1350,7 +1350,7 @@ export const useOperatingInputs = (
                 currentPrice >= buyTriggerPrice &&
                 currentPrice <= (buyTriggerPrice + (lastTrend?.limite / 1.5)) &&
                 lastSchrodinger?.evolution?.psiBuy >= 0.51 &&
-                // vpprDirection === 'BUY' &&
+                vpprDirection === 'BUY' &&
                 // vpprEmaDirection === 'BUY' &&
                 //Number(lastVppr?.vpprDelta12h) > 0 &&
                 !TYPE_BUY_EXIT.includes(lastTrend?.type)
@@ -1368,7 +1368,7 @@ export const useOperatingInputs = (
                 currentPrice <= sellTriggerPrice &&
                 currentPrice >= (sellTriggerPrice - (lastTrend?.limite / 1.5)) &&
                 lastSchrodinger?.evolution?.psiSell >= 0.51 &&
-                //  vpprDirection === 'SELL' &&
+                vpprDirection === 'SELL' &&
                 // vpprEmaDirection === 'SELL' &&
                 //Number(lastVppr?.vpprDelta12h) < 0 &&
                 !TYPE_SELL_EXIT.includes(lastTrend?.type)
@@ -1381,7 +1381,7 @@ export const useOperatingInputs = (
                 Number.isFinite(lastPartialEntry?.partialBuy) &&
                 (
                     lastPartialEntry?.type === 'PARTIAL_BUY' &&
-                    Number(flags.numberEntries) < 5 &&
+                    Number(flags.numberEntries) < 3 &&
                     currentPrice >= lastPartialEntry?.partialBuy &&
                     directionAllowsBuy
                 ) ||
@@ -1403,7 +1403,7 @@ export const useOperatingInputs = (
                 Number.isFinite(lastPartialEntry?.partialSell) &&
                 (
                     lastPartialEntry?.type === 'PARTIAL_SELL' &&
-                    flags.numberEntries < 5 &&
+                    flags.numberEntries < 3 &&
                     currentPrice <= lastPartialEntry?.partialSell &&
                     directionAllowsSell
                 ) ||

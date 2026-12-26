@@ -5,6 +5,7 @@ import { ContextGraphics } from '../../ContextGraphics/ContextGraphics.jsx'
 import { parseDecimal } from '../../utils/parseDecimal.js'
 
 const PERCENT_OPTIONS = [1, 2, 3, 4, 5]
+const CAPITAL_OPTIONS = [100, 200, 500, 800, 1000, 1500, 3000, 5000, 8000, 10000, 20000, 30000, 50000, 80000, 100000]
 
 const formatCurrency = (value) => {
     if (!Number.isFinite(value)) return '$0.00'
@@ -28,7 +29,7 @@ const OrderTicket = ({
     onClose,
     onConfirm, // (order) => void
 }) => {
-    const { setBalanceAndRisk, balanceAndRisk , activeSymbol } = useContext(ContextGraphics)
+    const { setBalanceAndRisk, balanceAndRisk, activeSymbol } = useContext(ContextGraphics)
     const [side, setSide] = useState(initialSide)
     const [quantity, setQuantity] = useState('')
     const [calculation, setCalculation] = useState(null)
@@ -129,7 +130,7 @@ const OrderTicket = ({
             setSubmissionError('')
             try {
                 await onConfirm?.({
-                    symbol:activeSymbol,
+                    symbol: activeSymbol,
                     side: 'exit',
                     price,
                 })
@@ -155,7 +156,7 @@ const OrderTicket = ({
         ) return
 
         const order = {
-            symbol:activeSymbol,
+            symbol: activeSymbol,
             side,
             percent: balanceAndRisk.risk,
             capital: capitalNumber,
@@ -184,215 +185,216 @@ const OrderTicket = ({
         <div className="order-ticket__backdrop" onMouseDown={event => {
             if (event.target === event.currentTarget) onClose?.()
         }}>
-        <section className={`order-ticket order-ticket--${isExit ? 'exit' : isBuy ? 'buy' : 'sell'}`} role="dialog" aria-modal="true" aria-labelledby="order-ticket-title">
-            {/* ============ Header com título do ativo ============ */}
-            <header className="order-ticket__header">
-                <div className="order-ticket__asset">
-                    <div className="order-ticket__asset-icon">
-                        {activeSymbol.charAt(0)}
+            <section className={`order-ticket order-ticket--${isExit ? 'exit' : isBuy ? 'buy' : 'sell'}`} role="dialog" aria-modal="true" aria-labelledby="order-ticket-title">
+                {/* ============ Header com título do ativo ============ */}
+                <header className="order-ticket__header">
+                    <div className="order-ticket__asset">
+                        <div className="order-ticket__asset-icon">
+                            {activeSymbol.charAt(0)}
+                        </div>
+                        <div className="order-ticket__asset-info">
+                            <h3 className="order-ticket__symbol" id="order-ticket-title">{activeSymbol}</h3>
+                            <span className="order-ticket__price">
+                                Preço atual: <strong>{formatCurrency(entryPrice)}</strong>
+                            </span>
+                        </div>
+                        <button type="button" className="order-ticket__close" aria-label="Fechar boleta" onClick={onClose}>×</button>
                     </div>
-                    <div className="order-ticket__asset-info">
-                        <h3 className="order-ticket__symbol" id="order-ticket-title">{activeSymbol}</h3>
-                        <span className="order-ticket__price">
-                            Preço atual: <strong>{formatCurrency(entryPrice)}</strong>
-                        </span>
-                    </div>
-                    <button type="button" className="order-ticket__close" aria-label="Fechar boleta" onClick={onClose}>×</button>
-                </div>
 
-                {/* Toggle compra / venda */}
-                <div className="order-ticket__toggle" role="tablist">
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={isBuy}
-                        className={`order-ticket__toggle-btn ${isBuy ? 'is-active' : ''
-                            } order-ticket__toggle-btn--buy`}
-                        onClick={() => setSide('buy')}
-                    >
-                        Comprar
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={!isBuy}
-                        className={`order-ticket__toggle-btn ${!isBuy ? 'is-active' : ''
-                            } order-ticket__toggle-btn--sell`}
-                        onClick={() => setSide('sell')}
-                    >
-                        Vender
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={isExit}
-                        className={`order-ticket__toggle-btn ${isExit ? 'is-active' : ''} order-ticket__toggle-btn--exit`}
-                        onClick={() => setSide('exit')}
-                    >
-                        Sair
-                    </button>
-                </div>
-            </header>
-
-            {!isExit && <>
-            {/* ============ Capital ============ */}
-            <div className="order-ticket__field">
-                <label className="order-ticket__label" htmlFor="capital">
-                    Capital disponível
-                </label>
-                <div className="order-ticket__input-wrapper">
-                    <span className="order-ticket__input-prefix">$</span>
-                    <input
-                        id="capital"
-                        type="text"
-                        inputMode="decimal"
-                        className="order-ticket__input"
-                        placeholder="0.00"
-                        value={balanceAndRisk.balance}
-                        onChange={(e) => {
-                            const v = e.target.value.replace(/[^0-9.,]/g, '')
-
-                            setBalanceAndRisk(prev => ({
-                                ...prev,
-                                balance: v
-                            }))
-                        }}
-                    />
-                </div>
-            </div>
-
-            {/* ============ Porcentagem ============ */}
-            <div className="order-ticket__field">
-                <label className="order-ticket__label">
-                    Porcentagem do capital
-                </label>
-                <div className="order-ticket__percent-grid">
-                    {PERCENT_OPTIONS.map((p) => (
+                    {/* Toggle compra / venda */}
+                    <div className="order-ticket__toggle" role="tablist">
                         <button
-                            key={p}
                             type="button"
-                            className={`order-ticket__percent-btn ${balanceAndRisk.risk === p ? 'is-active' : ''
-                                }`}
-                            onClick={() =>
-                                setBalanceAndRisk(prev => ({
-                                    ...prev,
-                                    risk: p
-                                }))
-                            }
+                            role="tab"
+                            aria-selected={isBuy}
+                            className={`order-ticket__toggle-btn ${isBuy ? 'is-active' : ''
+                                } order-ticket__toggle-btn--buy`}
+                            onClick={() => setSide('buy')}
                         >
-                            {p}%
+                            Comprar
                         </button>
-                    ))}
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={!isBuy}
+                            className={`order-ticket__toggle-btn ${!isBuy ? 'is-active' : ''
+                                } order-ticket__toggle-btn--sell`}
+                            onClick={() => setSide('sell')}
+                        >
+                            Vender
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={isExit}
+                            className={`order-ticket__toggle-btn ${isExit ? 'is-active' : ''} order-ticket__toggle-btn--exit`}
+                            onClick={() => setSide('exit')}
+                        >
+                            Sair
+                        </button>
+                    </div>
+                </header>
+
+                {!isExit && <>
+                    {/* ============ Capital ============ */}
+                    <div className="order-ticket__field">
+                        <label className="order-ticket__label">
+                            Capital disponível
+                        </label>
+                        <div className="order-ticket__option-grid">
+                            {CAPITAL_OPTIONS.map((capital) => (
+                                <button
+                                    key={capital}
+                                    type="button"
+                                    aria-pressed={capitalNumber === capital}
+                                    className={`order-ticket__option-btn ${capitalNumber === capital ? 'is-active' : ''
+                                        }`}
+                                    onClick={() =>
+                                        setBalanceAndRisk(prev => ({
+                                            ...prev,
+                                            balance: String(capital)
+                                        }))
+                                    }
+                                >
+                                    ${capital.toLocaleString('en-US')}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* ============ Porcentagem ============ */}
+                    <div className="order-ticket__field">
+                        <label className="order-ticket__label">
+                            Porcentagem do capital
+                        </label>
+                        <div className="order-ticket__option-grid">
+                            {PERCENT_OPTIONS.map((p) => (
+                                <button
+                                    key={p}
+                                    type="button"
+                                    aria-pressed={balanceAndRisk.risk === p}
+                                    className={`order-ticket__option-btn ${balanceAndRisk.risk === p ? 'is-active' : ''
+                                        }`}
+                                    onClick={() =>
+                                        setBalanceAndRisk(prev => ({
+                                            ...prev,
+                                            risk: p
+                                        }))
+                                    }
+                                >
+                                    {p}%
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* ============ Stop manual ============ */}
+                    <div className="order-ticket__field">
+                        <label className="order-ticket__label" htmlFor="order-stop">
+                            Preço do stop
+                        </label>
+                        <input
+                            id="order-stop"
+                            type="text"
+                            inputMode="decimal"
+                            className="order-ticket__input"
+                            placeholder="Calculado pelo sinal"
+                            value={orderStop ?? ''}
+                            onChange={(e) => {
+                                const v = e.target.value.replace(/[^0-9.,]/g, '')
+                                setOrderStop(v)
+                            }}
+                        />
+                    </div>
+
+                    <div className="order-ticket__field">
+                        <label className="order-ticket__label" htmlFor="order-take-profit">
+                            Take profit (opcional)
+                        </label>
+                        <input
+                            id="order-take-profit"
+                            type="text"
+                            inputMode="decimal"
+                            className="order-ticket__input"
+                            placeholder="Sem alvo definido"
+                            value={orderTakeProfit ?? ''}
+                            onChange={(event) => {
+                                const value = event.target.value.replace(/[^0-9.,]/g, '')
+                                setOrderTakeProfit(value)
+                            }}
+                        />
+                    </div>
+
+                    <div className="order-ticket__field">
+                        <label className="order-ticket__label" htmlFor="quantity">
+                            Quantidade
+                        </label>
+                        <input
+                            id="quantity"
+                            type="text"
+                            inputMode="decimal"
+                            className="order-ticket__input"
+                            placeholder={quantityComputed ? quantityComputed.toFixed(8) : 'Calculado automaticamente'}
+                            value={quantity || (quantityComputed ? String(quantityComputed) : '')}
+                            onChange={(e) => setQuantity(e.target.value.replace(/[^0-9.,]/g, ''))}
+                        />
+                    </div>
+                </>}
+
+                {/* ============ Resumo ============ */}
+                {!isExit && <div className="order-ticket__summary">
+                    <div className="order-ticket__summary-row">
+                        <span>Risco estimado por entrada</span>
+                        <strong>{formatCurrency(estimatedRisk)}</strong>
+                    </div>
+                    <div className="order-ticket__summary-row">
+                        <span>Porcentagem aplicada</span>
+                        <strong>{balanceAndRisk.risk}%</strong>
+                    </div>
+                    <div className="order-ticket__summary-row">
+                        <span>Distância do stop</span>
+                        <strong>{Number(calculatedOrder?.config?.stopDistance?.points ?? 0).toFixed(2)}</strong>
+                    </div>
+                    <div className="order-ticket__summary-row order-ticket__summary-row--total">
+                        <span>{isBuy ? 'Valor da compra' : 'Valor da venda'}</span>
+                        <strong>{formatCurrency(calculatedValue)}</strong>
+                    </div>
                 </div>
-            </div>
+                }
 
-            {/* ============ Stop manual ============ */}
-            <div className="order-ticket__field">
-                <label className="order-ticket__label" htmlFor="order-stop">
-                    Preço do stop
-                </label>
-                <input
-                    id="order-stop"
-                    type="text"
-                    inputMode="decimal"
-                    className="order-ticket__input"
-                    placeholder="Calculado pelo sinal"
-                    value={orderStop ?? ''}
-                    onChange={(e) => {
-                        const v = e.target.value.replace(/[^0-9.,]/g, '')
-                        setOrderStop(v)
-                    }}
-                />
-            </div>
+                {isExit && <p className="order-ticket__exit-message">A posição aberta de {activeSymbol} será encerrada pelo preço atual de {formatCurrency(price)}.</p>}
+                {!isExit && !capitalNumber && <p className="order-ticket__error" role="alert">Informe o capital disponível para calcular a ordem.</p>}
+                {!isExit && orderStop && (!Number.isFinite(parseDecimal(orderStop)) || parseDecimal(orderStop) <= 0) && (
+                    <p className="order-ticket__error" role="alert">Informe um preço de stop válido.</p>
+                )}
+                {!isExit && orderTakeProfit && (
+                    !Number.isFinite(parseDecimal(orderTakeProfit)) ||
+                    parseDecimal(orderTakeProfit) <= 0
+                ) && (
+                        <p className="order-ticket__error" role="alert">Informe um take profit válido ou deixe o campo vazio.</p>
+                    )}
+                {!isExit && calculationMessage && <p className="order-ticket__error" role="alert">{calculationMessage}</p>}
+                {submissionError && <p className="order-ticket__error" role="alert">{submissionError}</p>}
 
-            <div className="order-ticket__field">
-                <label className="order-ticket__label" htmlFor="order-take-profit">
-                    Take profit (opcional)
-                </label>
-                <input
-                    id="order-take-profit"
-                    type="text"
-                    inputMode="decimal"
-                    className="order-ticket__input"
-                    placeholder="Sem alvo definido"
-                    value={orderTakeProfit ?? ''}
-                    onChange={(event) => {
-                        const value = event.target.value.replace(/[^0-9.,]/g, '')
-                        setOrderTakeProfit(value)
-                    }}
-                />
-            </div>
+                {/* ============ Botão ============ */}
+                <button
+                    type="button"
+                    className="order-ticket__submit"
+                    disabled={isSubmitting || (isExit
+                        ? !price
+                        : !capitalNumber || capitalNumber <= 0 || !quantityComputed || !calculatedOrder || !orderStop ||
+                        (orderTakeProfit && (!Number.isFinite(parseDecimal(orderTakeProfit)) || parseDecimal(orderTakeProfit) <= 0)))}
+                    onClick={handleConfirm}
+                >
+                    <span>{isSubmitting ? 'Executando...' : isExit ? 'Confirmar Saída' : isBuy ? 'Confirmar Compra' : 'Confirmar Venda'}</span>
+                    <span className="order-ticket__submit-icon">
+                        {isExit ? '' : isBuy ? '↑' : '↓'}
+                    </span>
+                </button>
 
-            <div className="order-ticket__field">
-                <label className="order-ticket__label" htmlFor="quantity">
-                    Quantidade
-                </label>
-                <input
-                    id="quantity"
-                    type="text"
-                    inputMode="decimal"
-                    className="order-ticket__input"
-                    placeholder={quantityComputed ? quantityComputed.toFixed(8) : 'Calculado automaticamente'}
-                    value={quantity || (quantityComputed ? String(quantityComputed) : '')}
-                    onChange={(e) => setQuantity(e.target.value.replace(/[^0-9.,]/g, ''))}
-                />
-            </div>
-            </>}
-
-            {/* ============ Resumo ============ */}
-            {!isExit && <div className="order-ticket__summary">
-                <div className="order-ticket__summary-row">
-                    <span>Risco estimado</span>
-                    <strong>{formatCurrency(estimatedRisk)}</strong>
-                </div>
-                <div className="order-ticket__summary-row">
-                    <span>Porcentagem aplicada</span>
-                    <strong>{balanceAndRisk.risk}%</strong>
-                </div>
-                <div className="order-ticket__summary-row">
-                    <span>Distância do stop</span>
-                    <strong>{Number(calculatedOrder?.config?.stopDistance?.points ?? 0).toFixed(2)}</strong>
-                </div>
-                <div className="order-ticket__summary-row order-ticket__summary-row--total">
-                    <span>{isBuy ? 'Valor da compra' : 'Valor da venda'}</span>
-                    <strong>{formatCurrency(calculatedValue)}</strong>
-                </div>
-            </div>
-            }
-
-            {isExit && <p className="order-ticket__exit-message">A posição aberta de {activeSymbol} será encerrada pelo preço atual de {formatCurrency(price)}.</p>}
-            {!isExit && !capitalNumber && <p className="order-ticket__error" role="alert">Informe o capital disponível para calcular a ordem.</p>}
-            {!isExit && orderStop && (!Number.isFinite(parseDecimal(orderStop)) || parseDecimal(orderStop) <= 0) && (
-                <p className="order-ticket__error" role="alert">Informe um preço de stop válido.</p>
-            )}
-            {!isExit && orderTakeProfit && (
-                !Number.isFinite(parseDecimal(orderTakeProfit)) ||
-                parseDecimal(orderTakeProfit) <= 0
-            ) && (
-                <p className="order-ticket__error" role="alert">Informe um take profit válido ou deixe o campo vazio.</p>
-            )}
-            {!isExit && calculationMessage && <p className="order-ticket__error" role="alert">{calculationMessage}</p>}
-            {submissionError && <p className="order-ticket__error" role="alert">{submissionError}</p>}
-
-            {/* ============ Botão ============ */}
-            <button
-                type="button"
-                className="order-ticket__submit"
-                disabled={isSubmitting || (isExit
-                    ? !price
-                    : !capitalNumber || capitalNumber <= 0 || !quantityComputed || !calculatedOrder || !orderStop ||
-                      (orderTakeProfit && (!Number.isFinite(parseDecimal(orderTakeProfit)) || parseDecimal(orderTakeProfit) <= 0)))}
-                onClick={handleConfirm}
-            >
-                <span>{isSubmitting ? 'Executando...' : isExit ? 'Confirmar Saída' : isBuy ? 'Confirmar Compra' : 'Confirmar Venda'}</span>
-                <span className="order-ticket__submit-icon">
-                    {isExit ? '' : isBuy ? '↑' : '↓'}
-                </span>
-            </button>
-
-            {/* Glow decorativo */}
-            <div className="order-ticket__glow" />
-        </section>
+                {/* Glow decorativo */}
+                <div className="order-ticket__glow" />
+            </section>
         </div>
     )
 }

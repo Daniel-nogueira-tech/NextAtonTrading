@@ -162,7 +162,7 @@ def _get_vppr_single(symbol, modo="real", time="5m", total=5000, accumulation_pe
     # transforma em Series
     vppr_series = pd.Series(vppr_values)
     # EMA do VPPR
-    vppr_ema = vppr_series.ewm(span=96, adjust=False).mean() # calcula média móvel exponencial com período de 96 (1 dia para gráficos de 15m)
+    vppr_ema = vppr_series.ewm(span=30, adjust=False).mean() # calcula média móvel exponencial com período de 96 (1 dia para gráficos de 15m)
 
     # formatar datas e price
     result = []

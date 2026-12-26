@@ -378,26 +378,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-                elif (
-                    not added_movement
-                    and last_pivot_reaction_sec_low is not None
-                    and price <= last_pivot_reaction_sec_low - (confirmar * 1.2)
-                ):
-                    # Reversão para tendência de baixa
-                    state = "tendencia_baixa"
-                    current_trend = "Baixa"
-                    bottom = price
-                    last_pivot_down = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Baixa (venda)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
+
 
             elif current_trend == "Baixa":
                 # Vindo de tendência baixa
@@ -522,25 +503,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
-                elif (
-                    not added_movement
-                    and last_pivot_rally_sec_high is not None
-                    and price >= last_pivot_rally_sec_high + (confirmar * 1.2)
-                ):
-                    state = "tendencia_alta"
-                    current_trend = "Alta"
-                    top = price
-                    last_pivot_high = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Alta (compra)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
 
         # === RALLY NATURAL ===
         elif state == "rally_natural":
