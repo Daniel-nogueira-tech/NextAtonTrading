@@ -210,10 +210,10 @@ test('reset publishes empty indicator feeds before playback restarts', async () 
   assert.equal(engine.getFeed('vppr')[0].result.length, 0)
 })
 
-test('reset clears persisted signal and operation state', () => {
+test('reset clears persisted flags and operation state', () => {
   const engine = createEngine()
   const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  const storedKeys = new Set(['signalsBySymbolState', 'resultOperations', 'flagsBySymbol'])
+  const storedKeys = new Set(['flagsBySymbol'])
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: { removeItem: key => storedKeys.delete(key) },

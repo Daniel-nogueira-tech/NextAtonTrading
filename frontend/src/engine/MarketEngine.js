@@ -606,8 +606,6 @@ export const createMarketEngine = ({
     requestFeedRebuild()
     // MIG-F2-3: keep reset from retaining persisted signals and operation results.
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('signalsBySymbolState')
-      localStorage.removeItem('resultOperations')
       localStorage.removeItem('flagsBySymbol')
     }
     cursor = 0

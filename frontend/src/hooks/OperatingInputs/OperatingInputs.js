@@ -339,6 +339,7 @@ export const useOperatingInputs = (
     const flagsBySymbolRef = useRef(JSON.parse(localStorage.getItem("flagsBySymbol")) || {});
     const signalsHistoryRef = useRef(signalsBySymbolState || {});
     const previousSimulationResetVersionRef = useRef(simulationResetVersion);
+    const previousResetCounterRef = useRef(resetCounter);
     const skipProcessingAfterResetRef = useRef(false);
     useEffect(() => {
         signalsHistoryRef.current = signalsBySymbolState || {};
@@ -932,7 +933,8 @@ export const useOperatingInputs = (
 
     // LEAK-FIX-R3: release per-run histories and pending order keys after each engine reset.
     useEffect(() => {
-        if (resetCounter === 0) return;
+        if (previousResetCounterRef.current === resetCounter) return;
+        previousResetCounterRef.current = resetCounter;
         signalsHistoryRef.current = {};
         flagsBySymbolRef.current = {};
         pendingExitsRef.current.clear();

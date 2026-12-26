@@ -5,6 +5,11 @@ import { createMarketEngine } from '../engine/MarketEngine.js';
 import { MarketEngineProvider, useEngineResetCounter } from '../engine/useEngine.js';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useRef } from 'react';
+import {
+    deleteIndexedDBItem,
+    getIndexedDBItem,
+    setIndexedDBItem,
+} from '../../IndexedDB/IndexedDB.js';
 
 export const ContextGraphics = React.createContext(null);
 
@@ -33,6 +38,14 @@ const readStoredJson = (key, fallback) => {
 const hasStoredData = (value) => {
     if (Array.isArray(value)) return value.length > 0;
     return value != null && typeof value === 'object' && Object.keys(value).length > 0;
+};
+
+const getOperationStorageKeys = (mode) => {
+    const prefix = mode === 'simulation' ? 'simulation' : 'real';
+    return {
+        signals: `${prefix}:signalsBySymbolState`,
+        operations: `${prefix}:resultOperations`,
+    };
 };
 
 const normalizeSchrodingerFeed = (payload, fallbackSymbol) => {
@@ -147,35 +160,80 @@ export const ContextGraphicsProvider = ({ children }) => {
 
 
     // Retorna os sinais de entrada
-    const [signalsBySymbolStateRealTime, setSignalsBySymbolStateRealTime] = React.useState({});
-    const [resultOperationsRealTime, setResultOperationsRealTime] = React.useState({});
+    const [signalsBySymbolState, setSignalsBySymbolStateRaw] = React.useState({});
+    const [resultOperations, setResultOperationsRaw] = React.useState(null);
+    const [operationDataHydrated, setOperationDataHydrated] = React.useState(false);
+    const signalsBySymbolStateRef = useRef({});
+    const resultOperationsRef = useRef(null);
 
-    const [signalsBySymbolState, setSignalsBySymbolState] = React.useState(
-        mode === "simulation"
-            ? () => readStoredJson("signalsBySymbolState", {})
-            : signalsBySymbolStateRealTime);
-    const [resultOperations, setResultOperations] = React.useState(
-        mode === "simulation"
-            ? () => readStoredJson("resultOperations", null)
-            : resultOperationsRealTime
-    );
+    const setSignalsBySymbolState = React.useCallback((next) => {
+        const resolved = typeof next === 'function'
+            ? next(signalsBySymbolStateRef.current)
+            : next;
+        signalsBySymbolStateRef.current = resolved ?? {};
+        setSignalsBySymbolStateRaw(resolved ?? {});
+    }, []);
 
-    // Effect para sincronizar dados de sinais
+    const setResultOperations = React.useCallback((next) => {
+        const resolved = typeof next === 'function'
+            ? next(resultOperationsRef.current)
+            : next;
+        resultOperationsRef.current = resolved ?? null;
+        setResultOperationsRaw(resolved ?? null);
+    }, []);
+
+    // Restaura os dados persistidos antes de permitir novas gravacoes.
     React.useEffect(() => {
-        if (mode === "simulation") {
-            setSignalsBySymbolState(readStoredJson("signalsBySymbolState", {}));
-            setResultOperations(readStoredJson("resultOperations", null));
-            return;
-        }
+        let cancelled = false;
+        setOperationDataHydrated(false);
 
-        setSignalsBySymbolState(signalsBySymbolStateRealTime);
-        setResultOperations(resultOperationsRealTime);
-    }, [
-        mode,
-        signalsBySymbolStateRealTime,
-        resultOperationsRealTime,
-    ]);
+        const operationKeys = getOperationStorageKeys(mode);
 
+        Promise.all([
+            getIndexedDBItem(operationKeys.signals),
+            getIndexedDBItem(operationKeys.operations),
+        ]).then(([storedSignals, storedOperations]) => {
+            if (cancelled) return;
+
+            const legacySignals = storedSignals === undefined
+                ? readStoredJson("signalsBySymbolState", {})
+                : storedSignals;
+            const legacyOperations = storedOperations === undefined
+                ? readStoredJson("resultOperations", null)
+                : storedOperations;
+
+            if (storedSignals === undefined && hasStoredData(legacySignals)) {
+                setIndexedDBItem(operationKeys.signals, legacySignals)
+                    .then(() => localStorage.removeItem("signalsBySymbolState"))
+                    .catch((error) => {
+                        console.error('Erro ao migrar sinais para o IndexedDB:', error);
+                    });
+            }
+            if (storedOperations === undefined && hasStoredData(legacyOperations)) {
+                setIndexedDBItem(operationKeys.operations, legacyOperations)
+                    .then(() => localStorage.removeItem("resultOperations"))
+                    .catch((error) => {
+                        console.error('Erro ao migrar operacoes para o IndexedDB:', error);
+                    });
+            }
+
+            setSignalsBySymbolState(legacySignals);
+            setResultOperations(legacyOperations);
+            setOperationDataHydrated(true);
+        }).catch((error) => {
+            if (cancelled) return;
+            console.error('Erro ao restaurar dados das operacoes no IndexedDB:', error);
+            signalsBySymbolStateRef.current = {};
+            resultOperationsRef.current = null;
+            setSignalsBySymbolStateRaw({});
+            setResultOperationsRaw(null);
+            setOperationDataHydrated(true);
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [mode]);
 
     const [signal, setSignal] = React.useState(() => (
         readStoredJson('signal', {})
@@ -183,10 +241,20 @@ export const ContextGraphicsProvider = ({ children }) => {
 
     // LEAK-FIX-R4: clear context-held graphics and operation state when the engine resets.
     const clearStateOnEngineReset = React.useCallback(() => {
-        setSignalsBySymbolState({});
-        setResultOperations(null);
+        if (mode !== 'simulation') return;
+        signalsBySymbolStateRef.current = {};
+        resultOperationsRef.current = null;
+        setSignalsBySymbolStateRaw({});
+        setResultOperationsRaw(null);
         setSignal({});
-    }, []);
+        const operationKeys = getOperationStorageKeys('simulation');
+        deleteIndexedDBItem(operationKeys.signals).catch((error) => {
+            console.error('Erro ao limpar sinais no IndexedDB:', error);
+        });
+        deleteIndexedDBItem(operationKeys.operations).catch((error) => {
+            console.error('Erro ao limpar operacoes no IndexedDB:', error);
+        });
+    }, [mode]);
 
     // alternar entre dados de tendência primários e secundários
     const [isTrend, setIsTrend] = React.useState(true);
@@ -204,15 +272,25 @@ export const ContextGraphicsProvider = ({ children }) => {
         retestPointsStatePrimaryRef.current = [];
         amrsiDataRef.current = [];
         schrodingerDataRef.current = [];
-        setSignalsBySymbolState({});
-        setResultOperations(null);
+        if (mode === 'simulation') {
+            signalsBySymbolStateRef.current = {};
+            resultOperationsRef.current = null;
+            setSignalsBySymbolStateRaw({});
+            setResultOperationsRaw(null);
+        }
         setButtonOperation({ buy: false, sell: false, exit: false });
         setOrderStop('');
         setOrderTakeProfit('');
-        ['signalsBySymbolState', 'resultOperations', 'flagsBySymbol']
-            .forEach(key => localStorage.removeItem(key));
+        localStorage.removeItem('flagsBySymbol');
+        const operationKeys = getOperationStorageKeys('simulation');
+        deleteIndexedDBItem(operationKeys.signals).catch((error) => {
+            console.error('Erro ao limpar sinais no IndexedDB:', error);
+        });
+        deleteIndexedDBItem(operationKeys.operations).catch((error) => {
+            console.error('Erro ao limpar operacoes no IndexedDB:', error);
+        });
         setSimulationResetVersion(version => version + 1);
-    }, []);
+    }, [mode]);
     const marketEngineMountedRef = useRef(false);
     React.useEffect(() => {
         marketEngineMountedRef.current = true;
@@ -347,7 +425,7 @@ export const ContextGraphicsProvider = ({ children }) => {
                     schrodingerData
                 ] = await Promise.all([
                     requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}`),
-                    requestFeed('price-index',`${urlBackend}/api/get_correlated_index`),
+                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}`),
                     requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}`),
                     requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}`),
@@ -375,7 +453,7 @@ export const ContextGraphicsProvider = ({ children }) => {
                     schrodingerData
                 ] = await Promise.all([
                     requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}&symbol=${activeSymbol}`),
-                    requestFeed('price-index',`${urlBackend}/api/get_correlated_index?symbol=${activeSymbol}`),
+                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index?symbol=${activeSymbol}`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}&symbol=${activeSymbol}`),
                     requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}&symbol=${activeSymbol}`),
                     requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}&symbol=${activeSymbol}`),
@@ -518,62 +596,60 @@ export const ContextGraphicsProvider = ({ children }) => {
     }
 
     const sendOperationData = React.useCallback(async (resultOperations, signalsBySymbolState) => {
-        if (mode === 'simulation') return;
         try {
             const operations = await resultOperations;
-            const payloadOperation = operations && signalsBySymbolState
-                ? {
-                    signalsBySymbolState: signalsBySymbolState,
-                    resultOperations: operations
-                }
-                : null;
 
-            const responseOperation = await axios.post(`${urlBackend}/api/operations`,
-                {
-                    operation: payloadOperation
-                })
-
-            return responseOperation.data;
-
-        } catch (error) {
-            console.error('Error sending operation data:', error);
-            throw error;
-        }
-    }, [mode, urlBackend]);
-
-    // Função para pegar dados de resultOperations, signalsBySymbolState salvos no banco
-    const getDataOperation = async () => {
-        if (mode === 'simulation') return;
-        try {
-            // Limpa localStorage se estiver em Real time
-            localStorage.removeItem('signalsBySymbolState');
-            localStorage.removeItem('resultOperations');
-            localStorage.removeItem('flagsBySymbol');
-
-            const response = await axios.get(`${urlBackend}/api/get-operations`)
-            const getOperations = response.data
-
-            setSignalsBySymbolStateRealTime(getOperations.signalsBySymbolState)
-            setResultOperationsRealTime(getOperations.resultOperations)
-
-        } catch (error) {
-            console.error('Error sending operation data:', error);
-        }
-    };
-
-
-    // Salva dados da operação no localStorage e data de simulação
-    React.useEffect(() => {
-        if (mode === 'simulation') {
-            if (hasStoredData(resultOperations)) {
-                localStorage.setItem("resultOperations", JSON.stringify(resultOperations));
+            if (hasStoredData(operations)) {
+                resultOperationsRef.current = operations;
+                setResultOperationsRaw(operations);
+            } else {
+                resultOperationsRef.current = null;
+                setResultOperationsRaw(null);
             }
+
             if (hasStoredData(signalsBySymbolState)) {
-                localStorage.setItem("signalsBySymbolState", JSON.stringify(signalsBySymbolState));
+                signalsBySymbolStateRef.current = signalsBySymbolState;
+                setSignalsBySymbolStateRaw(signalsBySymbolState);
+            } else {
+                signalsBySymbolStateRef.current = {};
+                setSignalsBySymbolStateRaw({});
+            }
+        } catch (error) {
+            console.error('Erro ao processar dados das operacoes:', error);
+        }
+
+        return null;
+    }, []);
+
+
+    // Salva dados da operação no IndexedDB e data de simulação
+    React.useEffect(() => {
+        if (operationDataHydrated) {
+            const operationKeys = getOperationStorageKeys(mode);
+
+            if (hasStoredData(resultOperations)) {
+                setIndexedDBItem(operationKeys.operations, resultOperations).catch((error) => {
+                    console.error('Erro ao salvar operacoes no IndexedDB:', error);
+                });
+            } else {
+                deleteIndexedDBItem(operationKeys.operations).catch((error) => {
+                    console.error('Erro ao limpar operacoes no IndexedDB:', error);
+                });
+            }
+
+            if (hasStoredData(signalsBySymbolState)) {
+                setIndexedDBItem(operationKeys.signals, signalsBySymbolState).catch((error) => {
+                    console.error('Erro ao salvar sinais no IndexedDB:', error);
+                });
+            } else {
+                deleteIndexedDBItem(operationKeys.signals).catch((error) => {
+                    console.error('Erro ao limpar sinais no IndexedDB:', error);
+                });
             }
         }
+
         if (hasStoredData(signal)) {
-            localStorage.setItem("signal", JSON.stringify(signal))
+            localStorage.setItem("signal", JSON.stringify(signal));
         }
         if (hasStoredData(dates)) {
             localStorage.setItem("dates", JSON.stringify(
@@ -581,11 +657,8 @@ export const ContextGraphicsProvider = ({ children }) => {
             ));
         }
 
-
-        localStorage.setItem("loading", JSON.stringify(loading))
-
-
-    }, [resultOperations, signalsBySymbolState, signal, dates, loading]);
+        localStorage.setItem("loading", JSON.stringify(loading));
+    }, [mode, operationDataHydrated, resultOperations, signalsBySymbolState, signal, dates, loading]);
 
     // Carrega os dados quando o componente é montado
     React.useEffect(() => {
@@ -593,8 +666,7 @@ export const ContextGraphicsProvider = ({ children }) => {
             try {
                 await Promise.all([
                     getSymbols(),
-                    marketData(),
-                    getDataOperation()
+                    marketData()
                 ])
             } catch (error) {
                 console.error('Error loading data:', error)
@@ -724,7 +796,6 @@ export const ContextGraphicsProvider = ({ children }) => {
         setOrderStop,
         orderTakeProfit,
         setOrderTakeProfit
-
     }
 
     return (
