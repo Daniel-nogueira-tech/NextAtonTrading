@@ -282,7 +282,7 @@ def power_surges(orders, smooth=1, prominence=0.20):
 
 # ================Colapso da função de onda================#
 def _calculate_schrodinger(orders):
-    peaks = power_surges(orders, smooth=1, prominence=0.60)
+    peaks = power_surges(orders, smooth=1, prominence=0.55)
 
     higher_probability = wave_function(orders)
 
@@ -297,7 +297,7 @@ def _calculate_schrodinger(orders):
 
     # Energia potencial com time
     potential_energy = []
-    raw_potential = calculate_Potential_energy(orders, window=500, k=1.0)
+    raw_potential = calculate_Potential_energy(orders, window=100, k=1.0)
     for i, e in enumerate(raw_potential):
         potential_energy.append({
             "value": float(e),
@@ -314,7 +314,7 @@ def _calculate_schrodinger(orders):
         })
 
     # Evolução da função de onda com time
-    evolution_series = evolve_wave_function(orders, window=200)
+    evolution_series = evolve_wave_function(orders, window=100)
     for i, e in enumerate(evolution_series):
         e["time"] = orders[i]["time"].strftime("%Y-%m-%d %H:%M:%S")
 

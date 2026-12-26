@@ -969,7 +969,7 @@ export const useOperatingData = (trend) => {
       // ======================|RETESTE DE TENDÊNCIA|====================== //
       if ((pivo || TrendPivot) && naturalReaction && canExecuteReaction && !state.executeTrendRally) {
         const limite = pivo?.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = pivo?.closePrice + tolerance;
         const low = pivo?.closePrice - tolerance;
 
@@ -1032,7 +1032,7 @@ export const useOperatingData = (trend) => {
       // ======================|RETEST NO PIVO DE RALLY|====================== //
       if (pivoRallyPrimary && naturalReaction && canExecuteReaction && !state.executeEntrieRally) {
         const limite = pivoRallyPrimary.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = pivoRallyPrimary.closePrice + tolerance;
         const low = pivoRallyPrimary.closePrice - tolerance;
 
@@ -1095,7 +1095,7 @@ export const useOperatingData = (trend) => {
       // ======================|RETEST NO PIVO DE RALLY secundário|====================== //
       if (pivoRallySecReversion && naturalReaction && canExecuteReaction && !state.executeEntrieRallyReverse) {
         const limite = pivoRallySecReversion.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = pivoRallySecReversion.closePrice + tolerance;
         const low = pivoRallySecReversion.closePrice - tolerance;
 
@@ -1164,7 +1164,7 @@ export const useOperatingData = (trend) => {
       // ======================|RETEST NO PIVO DE RALLY EM UMA REAÇÃO SECUNDÁRIA (pullback pós-breakout)|====================== //
       if (pivoRallyPrimary && naturalReactionSec && canExecuteReactionSec && !state.executeEntrieRallySec) {
         const limite = pivoRallyPrimary.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = pivoRallyPrimary.closePrice + tolerance;
         const low = pivoRallyPrimary.closePrice - tolerance;
 
@@ -1227,7 +1227,7 @@ export const useOperatingData = (trend) => {
       if (pivoRallySec2 && naturalReactionSec && canExecuteReactionSec && !state.executeEntrieRallySec2) {
         const naturalReact = naturalReactionSec;
         const limite = pivoRallySec2?.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = pivoRallySec2?.closePrice + tolerance;
         const low = pivoRallySec2?.closePrice - tolerance;
 
@@ -1294,7 +1294,7 @@ export const useOperatingData = (trend) => {
       if (pivoRallySec2 && naturalReaction && canExecuteReaction && !state.executeEntrieRally) {
         const naturalReact = naturalReaction;
         const limite = pivoRallySec2?.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = pivoRallySec2?.closePrice + tolerance;
         const low = pivoRallySec2?.closePrice - tolerance;
 
@@ -1360,7 +1360,7 @@ export const useOperatingData = (trend) => {
       // ======================|RETEST NO PIVÔ DE RALLY NATURAL PARA REAÇÃO SECUNDÁRIO (Penultimo pivô)| ====================== //
       if (penultimatePivoRallySec && naturalReactionSec && canExecuteReactionSec && !state.executeEntriePenultimatePivoRallySec) {
         const limite = penultimatePivoRallySec?.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = penultimatePivoRallySec?.closePrice + tolerance;
         const low = penultimatePivoRallySec?.closePrice - tolerance;
 
@@ -1425,7 +1425,7 @@ export const useOperatingData = (trend) => {
       // ======================|RETEST NO PIVÔ DE RALLY NATURAL PARA REAÇÃO SECUNDÁRIO (último pivô)| ====================== //
       if (lastPivotRallySec && naturalReaction && canExecuteReaction && !state.executeEntrieLastPivoRallySec) {
         const limite = lastPivotRallySec?.limite;
-        const tolerance = limite / 2.5;
+        const tolerance = limite / 2;
         const high = lastPivotRallySec?.closePrice + tolerance;
         const low = lastPivotRallySec?.closePrice - tolerance;
 

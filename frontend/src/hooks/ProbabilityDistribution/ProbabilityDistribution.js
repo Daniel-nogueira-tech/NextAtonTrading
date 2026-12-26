@@ -20,16 +20,14 @@ export const calculateProbabilityDistribution = (operations, entryPrice) => {
 
     // 1. Calcular o retorno percentual de cada operação
     const returns = operations.map(op => {
-        // Para operações LONG: (exitPrice - entryPrice) / entryPrice * 100
-        // Para operações SHORT: (entryPrice - exitPrice) / entryPrice * 100
-        let returnPercent;
-        if ((op.side || "").toUpperCase() === 'BUY' || (op.side || "").toUpperCase() === 'LONG') {
-            returnPercent = ((op.exitPrice - op.entryPrice) / op.entryPrice) * 100;
-        } else if ((op.side || "").toUpperCase() === 'SELL' || (op.side || "").toUpperCase() === 'SHORT') {
-            returnPercent = ((op.entryPrice - op.exitPrice) / op.entryPrice) * 100;
-        } else {
-            returnPercent = (op.pnl / (op.quantity * op.entryPrice)) * 100;
-        }
+        const margin = Number(op.margin);
+        const deployedMargin = Number.isFinite(margin) && margin > 0
+            ? margin
+            : Number(op.quantity) * Number(op.entryPrice);
+        const pnl = Number(op.pnl);
+        const returnPercent = Number.isFinite(pnl) && deployedMargin > 0
+            ? (pnl / deployedMargin) * 100
+            : 0;
 
         return {
             ...op,

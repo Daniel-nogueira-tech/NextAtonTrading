@@ -78,7 +78,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
     if not atrs:
         raise ValueError("ATR não pôde ser calculado.")
 
-    verify_time_multiply =  17 # 16
+    verify_time_multiply =  18 # 18
     atr_period = 182
 
     # Sincroniza o ATR com cada candle para manter a classificação alinhada à volatilidade
@@ -196,8 +196,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                 # Continua tendência de alta
                 top = price
                 last_pivot_high = price
-                last_pivot_rally_sec_high = None
-                last_pivot_rally_sec_low = None
                 reference_point = price
                 movements.append(
                     {
@@ -231,8 +229,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                 bottom = price
                 last_pivot_down = price
                 reference_point = price
-                last_pivot_rally_sec_high = None
-                last_pivot_rally_sec_low = None
                 movements.append(
                     {
                         "closeTime": tempo,
@@ -347,7 +343,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     and last_pivot_rally_high is not None
                     and price <= last_pivot_rally_high - (confirmar * 1.2)
                 ):
-
                     # Reversão para tendência de baixa
                     state = "tendencia_baixa"
                     current_trend = "Baixa"
@@ -368,7 +363,26 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     and last_pivot_down is not None
                     and price <= last_pivot_down - (confirmar * 1.2)
                 ):
-
+                    # Reversão para tendência de baixa
+                    state = "tendencia_baixa"
+                    current_trend = "Baixa"
+                    bottom = price
+                    last_pivot_down = price
+                    reference_point = price
+                    movements.append(
+                        {
+                            "closeTime": tempo,
+                            "closePrice": price,
+                            "tipo": "Tendência Baixa (venda)",
+                            "limite": limit,
+                        }
+                    )
+                    added_movement = True
+                elif (
+                    not added_movement
+                    and last_pivot_reaction_sec_low is not None
+                    and price <= last_pivot_reaction_sec_low - (confirmar * 1.2)
+                ):
                     # Reversão para tendência de baixa
                     state = "tendencia_baixa"
                     current_trend = "Baixa"
@@ -508,6 +522,26 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
+                elif (
+                    not added_movement
+                    and last_pivot_rally_sec_high is not None
+                    and price >= last_pivot_rally_sec_high + (confirmar * 1.2)
+                ):
+                    state = "tendencia_alta"
+                    current_trend = "Alta"
+                    top = price
+                    last_pivot_high = price
+                    reference_point = price
+                    movements.append(
+                        {
+                            "closeTime": tempo,
+                            "closePrice": price,
+                            "tipo": "Tendência Alta (compra)",
+                            "limite": limit,
+                        }
+                    )
+                    added_movement = True
+
         # === RALLY NATURAL ===
         elif state == "rally_natural":
             if current_trend == "Alta":
@@ -578,26 +612,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     state = "tendencia_baixa"
                     bottom = price
                     current_trend = "Baixa"
-                    last_pivot_down = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Baixa (venda)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
-                elif (
-                    not added_movement
-                    and last_pivot_rally_sec_high is not None
-                    and price <= last_pivot_rally_sec_high - (confirmar * 1.2)
-                ):
-                    state = "tendencia_baixa"
-                    bottom = price
-                    current_trend = "Baixa"
-                    last_pivot_rally_sec_high = None
                     last_pivot_down = price
                     reference_point = price
                     movements.append(
@@ -687,26 +701,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-                elif (
-                    not added_movement
-                    and last_pivot_rally_sec_low is not None
-                    and price >= last_pivot_rally_sec_low + (confirmar * 1.2)
-                ):
-                    state = "tendencia_alta"
-                    top = price
-                    current_trend = "Alta"
-                    last_pivot_rally_sec_low = None
-                    last_pivot_high = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Alta (compra)",
-                            "limite": limit,
-                        }
-                    )
-                added_movement = True
+
 
         # ======== Reação secundária ===========
         elif state == "reacao_secundaria":
@@ -745,23 +740,22 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-
+                # Rompimento depois de uma reação sec
                 elif (
                     not added_movement
                     and last_pivot_reaction_sec_high is not None
-                    and price >= bottom + limit
-                    and price >= last_pivot_reaction_sec_high + confirmar
-                    and price <= last_pivot_high
+                    and price >= last_pivot_reaction_sec_high +  (confirmar * 1.2)
                 ):
-                    #  volta ao rally
-                    state = "rally_natural"
+                    state = "tendencia_alta"
+                    current_trend = "Alta"
+                    last_pivot_high = price
                     top = price
                     reference_point = price
                     movements.append(
                         {
                             "closeTime": tempo,
                             "closePrice": price,
-                            "tipo": "Rally Natural (retorno)",
+                            "tipo": "Tendência Alta (compra)",
                             "limite": limit,
                         }
                     )
@@ -814,7 +808,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     state = "tendencia_baixa"
                     current_trend = "Baixa"
                     bottom = price
-                    last_pivot_rally_sec_high = None
                     last_pivot_down = price
                     reference_point = price
                     movements.append(
@@ -827,26 +820,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
-                elif (
-                    not added_movement
-                    and last_pivot_rally_sec_high is not None
-                    and price <= last_pivot_rally_sec_high - (confirmar * 1.2)
-                ):
-                    state = "tendencia_baixa"
-                    current_trend = "Baixa"
-                    last_pivot_rally_sec_high = None
-                    last_pivot_high = price
-                    bottom = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Baixa (venda)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
 
             elif current_trend == "Baixa":
                 # vindo de tendência de baixa
@@ -869,7 +842,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     and price <= top - limit
                     and price >= last_pivot_reaction_sec_low
                 ):
-                    #  volta ao rally
                     state = "rally_secundario"
                     bottom = price
                     last_pivot_rally_sec_low = last_pivot_rally_sec_low_temp
@@ -884,23 +856,21 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-
+                # Rompimento depois de uma reação sec
                 elif (
                     not added_movement
                     and last_pivot_reaction_sec_low is not None
-                    and price <= top - limit
                     and price <= last_pivot_reaction_sec_low - (confirmar * 1.2)
-                    and price >= last_pivot_down
                 ):
-                    #  volta ao rally
-                    state = "rally_natural"
+                    state = "tendencia_baixa"
                     bottom = price
+                    last_pivot_down = price
                     reference_point = price
                     movements.append(
                         {
                             "closeTime": tempo,
                             "closePrice": price,
-                            "tipo": "Rally Natural (retorno)",
+                            "tipo": "Tendência Baixa (venda)",
                             "limite": limit,
                         }
                     )
@@ -927,6 +897,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
+
                 elif (
                     not added_movement
                     and last_pivot_rally_low is not None
@@ -946,6 +917,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
+
                 elif (
                     not added_movement
                     and last_pivot_rally_sec_low is not None
@@ -953,7 +925,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                 ):
                     state = "tendencia_alta"
                     current_trend = "Alta"
-                    last_pivot_rally_sec_low = None
                     last_pivot_high = price
                     top = price
                     reference_point = price
@@ -966,26 +937,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-                elif (
-                    not added_movement
-                    and last_pivot_rally_sec_high is not None
-                    and price >= last_pivot_rally_sec_high + (confirmar * 1.2)
-                ):
-                    state = "tendencia_alta"
-                    current_trend = "Alta"
-                    last_pivot_rally_sec_high = price
-                    last_pivot_high = price          
-                    top = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Alta (compra)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
+
                     
 
             # ======== Rally secundária ===========
@@ -1022,45 +974,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-                    # retorno do rally secundario para reacao
-                elif (
-                    not added_movement
-                    and last_pivot_reaction_sec_high is not None
-                    and price >= last_pivot_reaction_sec_high + confirmar
-                    and price <= last_pivot_high
-                ):
-                    state = "rally_natural"
-                    top = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Rally Natural (retorno)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
-                elif (
-                    not added_movement
-                    and last_pivot_high is not None
-                    and price >= last_pivot_high + (confirmar * 1.2)
-                ):
-                    state = "tendencia_alta"
-                    current_trend = "Alta"
-                    last_pivot_high = price
-                    top = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Alta (compra)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
-
                 elif (
                     not added_movement
                     and last_pivot_rally_high is not None
@@ -1099,6 +1012,27 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
+
+                elif (
+                    not added_movement
+                    and last_pivot_reaction_sec_high is not None
+                    and price >= last_pivot_reaction_sec_high + (confirmar * 1.2)
+                ):
+                    state = "tendencia_alta"
+                    current_trend = "Alta"
+                    last_pivot_high = price
+                    top = price
+                    reference_point = price
+                    movements.append(
+                        {
+                            "closeTime": tempo,
+                            "closePrice": price,
+                            "tipo": "Tendência Alta (compra)",
+                            "limite": limit,
+                        }
+                    )
+                    added_movement = True   
+
                 elif (
                     not added_movement
                     and last_pivot_high is not None
@@ -1106,8 +1040,8 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                 ):
                     state = "tendencia_alta"
                     current_trend = "Alta"
-                    bottom = price
                     last_pivot_high = price
+                    top = price
                     reference_point = price
                     movements.append(
                         {
@@ -1153,45 +1087,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-                    # retorno do rally secundario para reacao
-                elif (
-                    not added_movement
-                    and last_pivot_reaction_sec_low is not None
-                    and price <= last_pivot_reaction_sec_low - confirmar
-                    and price >= last_pivot_down
-                ):
-                    state = "rally_natural"
-                    top = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Rally Natural (retorno)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
-
-                elif (
-                    not added_movement
-                    and last_pivot_reaction_sec_low is not None
-                    and price >= last_pivot_down
-                    and price <= last_pivot_reaction_sec_low - confirmar
-                ):
-                    # volta Rally natural
-                    state = "rally_natural"
-                    bottom = price
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Rally Natural (Baixa)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
 
                 elif (
                     not added_movement
@@ -1211,7 +1106,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-                # reverse trendUp
                 elif (
                     not added_movement
                     and last_pivot_rally_low is not None
@@ -1231,6 +1125,27 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
+
+                elif (
+                    not added_movement
+                    and last_pivot_reaction_sec_low is not None
+                    and price <= last_pivot_reaction_sec_low - (confirmar * 1.2)
+                ):
+                    state = "tendencia_baixa"
+                    current_trend = "Baixa"
+                    bottom = price
+                    last_pivot_down = price
+                    reference_point = price
+                    movements.append(
+                        {
+                            "closeTime": tempo,
+                            "closePrice": price,
+                            "tipo": "Tendência Baixa (venda)",
+                            "limite": limit,
+                        }
+                    )
+                    added_movement = True 
+                     
                 elif (
                     not added_movement
                     and last_pivot_down is not None

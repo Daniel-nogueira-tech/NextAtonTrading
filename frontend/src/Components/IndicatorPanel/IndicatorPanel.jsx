@@ -210,9 +210,9 @@ const IndicatorPanel = ({
                             <div className="indicator-panel__card-body">
                                 {lastTrendPrimary && (
                                     <div className="indicator-panel__row">
-                                        <span className="indicator-panel__label">index variation D-1</span>
+                                        <span className="indicator-panel__label">Primary</span>
                                         <span className="indicator-panel__value">
-                                            {lastTrendPrimary?.variation}
+                                            {lastTrendPrimary?.type}
                                             <span className="signal-circle signal-circle--trend-primary" />
                                         </span>
                                     </div>

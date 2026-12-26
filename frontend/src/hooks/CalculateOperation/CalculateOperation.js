@@ -3,32 +3,12 @@ import { getSymbolInfo } from '../../BinanceInforApi/BinanceInforApi.js'
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics';
 import { calculateProbabilityDistribution } from '../ProbabilityDistribution/ProbabilityDistribution.js'
 import { parseDecimal } from '../../utils/parseDecimal.js'
-
-
-// Função auxiliar para ajustar o valor ao stepSize exato
-const formatByStepSize = (value, stepSize) => {
-    if (!stepSize || stepSize === 0) return value;
-
-    // Descobre quantas casas decimais o stepSize possui
-    const precision = stepSize.toString().includes('.')
-        ? stepSize.toString().split('.')[1].length
-        : 0;
-
-    // Arredonda para baixo respeitando os passos e fixa as casas decimais
-    const stepped = Math.floor(value / stepSize) * stepSize;
-
-    return parseFloat(stepped.toFixed(precision));
-};
-
-const roundDecimal = (value, decimals = 8) => {
-    const numberValue = Number(value);
-    return Number.isFinite(numberValue) ? Number(numberValue.toFixed(decimals)) : 0;
-};
-
-const normalizeNumber = (val, fallback = 0) => {
-    const n = Number(val);
-    return Number.isFinite(n) ? n : fallback;
-};
+import {
+    calculateRiskBasedPosition,
+    formatByStepSize,
+    normalizeNumber,
+    roundDecimal,
+} from './positionSizing.js'
 
 const calculateQuantityForSignal = (signal, symbolInfo, balanceAndRisk) => {
     const entryPrice = normalizeNumber(
@@ -52,9 +32,9 @@ const calculateQuantityForSignal = (signal, symbolInfo, balanceAndRisk) => {
     const stopDistance = Math.abs(entryPrice - stopPrice);
     if (!stopDistance) return 0;
 
-    const riskBudgetPerPartial = (balanceAndRisk.balance * balanceAndRisk.risk) / count;
-    const totalQty = (riskBudgetPerPartial / stopDistance) * count;
-    let quantity = formatByStepSize(totalQty, stepSize);
+    const riskBudget = balanceAndRisk.balance * balanceAndRisk.risk;
+    const quantityPerEntry = riskBudget / count / stopDistance;
+    let quantity = formatByStepSize(quantityPerEntry, stepSize);
 
     if (quantity < minQty) quantity = minQty;
     if (maxQty && quantity > maxQty) quantity = maxQty;
@@ -86,20 +66,6 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
 
         // 🔥 Distância do stop em PONTOS (não percentual)
         const stopDistancePoints = Math.abs(entryPrice - stopPoint);
-        // Quantidade = Risco / (Distância do Stop em % do preço)
-        const stopDistancePercent = stopDistancePoints / entryPrice;
-
-        // 🔥 Risco total da operação (2% do saldo)
-        const riskBudget = balance * risk;
-
-        // 🔥 Divide pelo número de entradas parciais
-        const riskBudgetPerPartial = riskBudget / count;
-
-        // 🔥 Quantidade por entrada = Risco / Distância do Stop
-        const qtyPerPartial = riskBudgetPerPartial / (entryPrice * stopDistancePercent);
-
-        // 🔥 Quantidade total = Quantidade por entrada * número de entradas
-        const totalQty = qtyPerPartial * count;
 
         const stepSize = Number(symbolInfor?.stepSize || 0);
         const minQty = Number(symbolInfor?.minQty || 0);
@@ -107,26 +73,26 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
 
         if (!stepSize || !minQty) return null;
 
-        // 🔥 Ajustar para o stepSize da Binance
-        let adjustedQty = formatByStepSize(totalQty, stepSize);
+        const positionSizing = calculateRiskBasedPosition({
+            balance,
+            risk,
+            entryPrice,
+            stopPrice: stopPoint,
+            count,
+            stepSize,
+            minQty,
+            maxQty,
+        });
+        if (!positionSizing) return null;
 
-        if (adjustedQty < minQty) {
-            adjustedQty = minQty;
-            console.warn(`Quantidade ajustada para o mínimo: ${minQty}`);
-        }
-
-        if (maxQty && adjustedQty > maxQty) {
-            adjustedQty = maxQty;
-            console.warn(`Quantidade ajustada para o máximo: ${maxQty}`);
-        }
-
-        const quantityPerEntry = adjustedQty;
+        const adjustedQty = positionSizing.totalQuantity;
+        const quantityPerEntry = positionSizing.quantityPerEntry;
         const valuePerEntry = roundDecimal(quantityPerEntry * entryPrice);
-        const totalPositionValue = roundDecimal(valuePerEntry * count);
+        const totalPositionValue = positionSizing.totalPositionValue;
 
         // 🔥Calcular risco real
-        const actualRisk = roundDecimal(quantityPerEntry * stopDistancePoints);
-        const riskPercentage = (actualRisk / balance) * 100;
+        const actualRisk = positionSizing.actualRisk;
+        const riskPercentage = positionSizing.riskPercentage;
 
         //==================================|Calcula resultado das operações|=====================================//
         const operations = [];
@@ -237,18 +203,24 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
                         const risk = roundDecimal(stopDistance * realizedQty);
 
                         const pnl = roundDecimal((exitPrice - openPosition.entryPrice) * realizedQty);
+                        const margin = roundDecimal(openPosition.entryPrice * realizedQty);
+                        const pnlPercent = margin > 0 ? roundDecimal((pnl / margin) * 100, 4) : 0;
+                        const riskPercent = margin > 0 ? roundDecimal((risk / margin) * 100, 4) : 0;
 
                         operations.push({
                             symbol: signalSymbol,
                             side: 'BUY',
                             count: realizedUnits,
                             quantity: roundDecimal(realizedQty),
+                            margin,
                             entryPrice: openPosition.entryPrice,
                             stopPrice: openPosition.stopPrice,
                             stopDistance: roundDecimal(stopDistance),
                             exitPrice,
                             pnl,
+                            pnlPercent,
                             risk,
+                            riskPercent,
                             rr: risk > 0 ? pnl / risk : 0,
                             action,
                             entryTime: openPosition.entryTime,
@@ -275,18 +247,24 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
                         const risk = roundDecimal(stopDistance * realizedQty);
 
                         const pnl = roundDecimal((openPosition.entryPrice - exitPrice) * realizedQty);
+                        const margin = roundDecimal(openPosition.entryPrice * realizedQty);
+                        const pnlPercent = margin > 0 ? roundDecimal((pnl / margin) * 100, 4) : 0;
+                        const riskPercent = margin > 0 ? roundDecimal((risk / margin) * 100, 4) : 0;
 
                         operations.push({
                             symbol: signalSymbol,
                             side: 'SELL',
                             count: realizedUnits,
                             quantity: roundDecimal(realizedQty),
+                            margin,
                             entryPrice: openPosition.entryPrice,
                             stopPrice: openPosition.stopPrice,
                             stopDistance: roundDecimal(stopDistance),
                             exitPrice,
                             pnl,
+                            pnlPercent,
                             risk,
+                            riskPercent,
                             rr: risk > 0 ? pnl / risk : 0,
                             action,
                             entryTime: openPosition.entryTime,
@@ -311,11 +289,14 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
         const totalProfit = operations.reduce((sum, item) => sum + (item.pnl > 0 ? item.pnl : 0), 0);
         const totalLoss = operations.reduce((sum, item) => sum + (item.pnl < 0 ? item.pnl : 0), 0);
         const netPnl = totalProfit + totalLoss;
+        const totalMargin = operations.reduce((sum, item) => sum + (item.margin || 0), 0);
+        const netPnlPercent = totalMargin > 0 ? (netPnl / totalMargin) * 100 : 0;
 
         // 🔥 Estatísticas detalhadas
         const totalRisk = operations.reduce((sum, item) => sum + item.risk, 0);
         const avgRisk = operations.length > 0 ? totalRisk / operations.length : 0;
         const avgRr = operations.length > 0 ? operations.reduce((sum, item) => sum + item.rr, 0) / operations.length : 0;
+        const netRr = totalRisk > 0 ? netPnl / totalRisk : 0;
         const closedPositionResults = operations.reduce((results, operation) => {
             const key = `${operation.symbol}-${operation.side}-${operation.entryTime}`;
             const current = results[key] || {
@@ -327,6 +308,7 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
                 exitQuantity: 0,
                 totalPnl: 0,
                 totalRisk: 0,
+                totalMargin: 0,
                 exits: 0,
             };
 
@@ -334,6 +316,7 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
             current.exitQuantity += operation.quantity;
             current.totalPnl += operation.pnl;
             current.totalRisk += operation.risk;
+            current.totalMargin += operation.margin || 0;
             current.exits += 1;
             current.exitPrice = operation.exitPrice;
             current.exitTime = operation.exitTime;
@@ -346,6 +329,13 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
             exitQuantity: roundDecimal(result.exitQuantity),
             totalPnl: roundDecimal(result.totalPnl),
             totalRisk: roundDecimal(result.totalRisk),
+            totalMargin: roundDecimal(result.totalMargin),
+            pnlPercent: result.totalMargin > 0
+                ? roundDecimal((result.totalPnl / result.totalMargin) * 100, 4)
+                : 0,
+            riskPercent: result.totalMargin > 0
+                ? roundDecimal((result.totalRisk / result.totalMargin) * 100, 4)
+                : 0,
             rr: result.totalRisk > 0 ? roundDecimal(result.totalPnl / result.totalRisk, 4) : 0,
         }));
         const totalOperationResult = roundDecimal(
@@ -417,8 +407,11 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
                     stopPrice: roundDecimal(operation.stopPrice),
                     exitPrice: roundDecimal(operation.exitPrice),
                     quantity: roundDecimal(operation.quantity),
+                    margin: roundDecimal(operation.margin),
                     pnl: roundDecimal(operation.pnl),
+                    pnlPercent: roundDecimal(operation.pnlPercent, 4),
                     risk: roundDecimal(operation.risk),
+                    riskPercent: roundDecimal(operation.riskPercent, 4),
                     rr: roundDecimal(operation.rr, 4),
                 })),
                 summary: {
@@ -439,6 +432,9 @@ export const calculatePositionSize = async (lastSignal, signalsBySymbolState, ba
                 avgRisk: roundDecimal(avgRisk),
                 totalRisk: roundDecimal(totalRisk),
                 avgRr: roundDecimal(avgRr, 4),
+                netRr: roundDecimal(netRr, 4),
+                netPnlPercent: roundDecimal(netPnlPercent, 4),
+                totalMargin: roundDecimal(totalMargin),
 
             },
 
