@@ -426,6 +426,29 @@ const normalizeSymbol = (symbol) => {
   return String(symbol || '').trim().toUpperCase()
 }
 
+const ANALYSIS_DRAWINGS_STORAGE_KEY = 'nextaton:analysis-drawings-by-symbol'
+
+const loadAnalysisDrawingsBySymbol = () => {
+  try {
+    const stored = window.localStorage.getItem(ANALYSIS_DRAWINGS_STORAGE_KEY)
+    const parsed = stored ? JSON.parse(stored) : {}
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+const saveAnalysisDrawingsBySymbol = (drawingsBySymbol) => {
+  try {
+    window.localStorage.setItem(
+      ANALYSIS_DRAWINGS_STORAGE_KEY,
+      JSON.stringify(drawingsBySymbol),
+    )
+  } catch {
+    // The drawings remain available in memory if storage is unavailable.
+  }
+}
+
 const selectMarketBySymbol = (payload, activeSymbol) => {
   const selectedSymbol = normalizeSymbol(activeSymbol)
   if (!selectedSymbol) return null
@@ -1233,7 +1256,17 @@ const GraphicsRenko = () => {
   const analysisCandlesRef = React.useRef([]);
   const lastChartSymbolRef = React.useRef(activeSymbol);
   const [activeAnalysisTool, setActiveAnalysisTool] = React.useState('cursor');
-  const [analysisDrawings, setAnalysisDrawings] = React.useState([]);
+  const initialAnalysisSymbol = normalizeSymbol(activeSymbol)
+  const initialAnalysisDrawings = React.useMemo(
+    () => loadAnalysisDrawingsBySymbol()[initialAnalysisSymbol] ?? [],
+    [initialAnalysisSymbol],
+  )
+  const [analysisDrawings, setAnalysisDrawings] = React.useState(initialAnalysisDrawings);
+  const analysisDrawingsBySymbolRef = React.useRef(loadAnalysisDrawingsBySymbol())
+  const analysisDrawingsRef = React.useRef(analysisDrawings)
+  const activeAnalysisSymbolRef = React.useRef(initialAnalysisSymbol)
+  const previousAnalysisSymbolRef = React.useRef(initialAnalysisSymbol)
+  analysisDrawingsRef.current = analysisDrawings
   const [analysisDraft, setAnalysisDraft] = React.useState(null);
   const [analysisPreview, setAnalysisPreview] = React.useState(null);
   const [analysisRenderVersion, setAnalysisRenderVersion] = React.useState(0);
@@ -1260,6 +1293,36 @@ const GraphicsRenko = () => {
   }, [activeAnalysisTool])
 
   React.useEffect(() => {
+    const symbol = activeAnalysisSymbolRef.current
+    analysisDrawingsBySymbolRef.current[symbol] = analysisDrawings
+    saveAnalysisDrawingsBySymbol(analysisDrawingsBySymbolRef.current)
+  }, [analysisDrawings])
+
+  React.useEffect(() => {
+    const nextSymbol = normalizeSymbol(activeSymbol)
+    const previousSymbol = previousAnalysisSymbolRef.current
+    if (previousSymbol === nextSymbol) return
+
+    analysisDrawingsBySymbolRef.current[previousSymbol] = analysisDrawingsRef.current
+    saveAnalysisDrawingsBySymbol(analysisDrawingsBySymbolRef.current)
+    const restoredDrawings =
+      analysisDrawingsBySymbolRef.current[nextSymbol] ??
+      loadAnalysisDrawingsBySymbol()[nextSymbol] ??
+      []
+
+    previousAnalysisSymbolRef.current = nextSymbol
+    activeAnalysisSymbolRef.current = nextSymbol
+    analysisDrawingsRef.current = restoredDrawings
+    setAnalysisDrawings(restoredDrawings)
+    analysisDraftRef.current = null
+    analysisDragRef.current = null
+    selectedAnalysisDrawingRef.current = null
+    setAnalysisDraft(null)
+    setAnalysisPreview(null)
+    setSelectedAnalysisDrawing(null)
+  }, [activeSymbol])
+
+  React.useEffect(() => {
     if (lastSimulationResetVersionRef.current === simulationResetVersion) return
     lastSimulationResetVersionRef.current = simulationResetVersion
     analysisDraftRef.current = null
@@ -1268,6 +1331,10 @@ const GraphicsRenko = () => {
     signalChartTimeCacheRef.current = new WeakMap()
     setActiveAnalysisTool('cursor')
     activeAnalysisToolRef.current = 'cursor'
+    const resetSymbol = activeAnalysisSymbolRef.current
+    analysisDrawingsBySymbolRef.current[resetSymbol] = []
+    saveAnalysisDrawingsBySymbol(analysisDrawingsBySymbolRef.current)
+    analysisDrawingsRef.current = []
     setAnalysisDrawings([])
     setAnalysisDraft(null)
     setAnalysisPreview(null)
@@ -2148,7 +2215,6 @@ const GraphicsRenko = () => {
       analysisDragRef.current = null
       setAnalysisDraft(null)
       setAnalysisPreview(null)
-      setAnalysisDrawings([])
       selectedAnalysisDrawingRef.current = null
       setSelectedAnalysisDrawing(null)
 
@@ -2345,6 +2411,10 @@ const GraphicsRenko = () => {
               analysisDragRef.current = null
               setAnalysisDraft(null)
               setAnalysisPreview(null)
+              const clearSymbol = activeAnalysisSymbolRef.current
+              analysisDrawingsBySymbolRef.current[clearSymbol] = []
+              saveAnalysisDrawingsBySymbol(analysisDrawingsBySymbolRef.current)
+              analysisDrawingsRef.current = []
               setAnalysisDrawings([])
               selectedAnalysisDrawingRef.current = null
               setSelectedAnalysisDrawing(null)
