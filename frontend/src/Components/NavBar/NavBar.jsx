@@ -1,9 +1,10 @@
 // NavBar.jsx
 import React, { useState, useEffect, useRef, useContext } from 'react'
 import './NavBar.css'
-import { mockSymbols, searchSymbols, addMockSymbol } from './mockSymbols'
+import { searchSymbols, addMockSymbol } from './mockSymbols'
 import { ContextGraphics } from '../../ContextGraphics/ContextGraphics'
 import { Link } from 'react-router-dom'
+import 'primeicons/primeicons.css';
 
 
 
@@ -19,7 +20,7 @@ const NavBar = () => {
     const searchRef = useRef(null);
     const inputRef = useRef(null);
 
-    const [isOpen, setIsOpen] = useState(false);
+    const [isOpen, setIsOpen] = useState(true);
 
 
 
@@ -258,9 +259,9 @@ const NavBar = () => {
             {/* Abas */}
             <div className="navbar__tabs">
                 {/**Botão para ocultar seleção de ativos */}
-                <div className='icon-arrow'>
+                <div className= 'icon-arrow'>
                     <i className={!isOpen ? 'pi pi-angle-double-down' : 'pi pi-angle-double-up'}
-                        style={{ color: 'white', borderRadius: '5px', padding: '5px' }}
+                        style={{ color: 'white', borderRadius: '5px', padding: '3px' }}
                         onClick={() => setIsOpen(!isOpen)}
                     >
                     </i>

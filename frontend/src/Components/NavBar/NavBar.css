@@ -499,9 +499,10 @@
   left: 0;
   bottom: 0%;
   z-index: 1;
-  font-size: 15px;
+  font-size: 20px;
   border-radius: 4px;
-  margin-left: 5px;
+  margin-left: 4px;
+  border: 1px solid rgba(138, 92, 246, 0.72);;
 }
 
 .pi-angle-double-down,

@@ -750,6 +750,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     state = "tendencia_baixa"
                     current_trend = "Baixa"
                     last_pivot_down = price
+                    last_pivot_rally_high = None
                     bottom = price
                     reference_point = price
                     movements.append(
@@ -771,6 +772,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     current_trend = "Baixa"
                     bottom = price
                     last_pivot_down = price
+                    last_pivot_rally_sec_high = None
                     reference_point = price
                     movements.append(
                         {
@@ -869,6 +871,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     current_trend = "Alta"
                     last_pivot_high = price
                     top = price
+                    last_pivot_rally_low = None
                     reference_point = price
                     movements.append(
                         {
@@ -889,6 +892,7 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     current_trend = "Alta"
                     last_pivot_high = price
                     top = price
+                    last_pivot_rally_sec_low = None
                     reference_point = price
                     movements.append(
                         {
