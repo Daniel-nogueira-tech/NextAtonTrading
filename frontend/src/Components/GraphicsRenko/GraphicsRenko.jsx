@@ -46,18 +46,23 @@ const FIBONACCI_LEVELS = [0, 0.382, 0.5, 0.618, 1]
 const FUTURE_PROJECTION_DAYS = 60
 const SECONDS_PER_DAY = 24 * 60 * 60
 
-const buildFutureProjectionTimes = (candles, drawings) => {
+const buildFutureProjectionTimes = (candles, drawings = []) => {
   const lastTime = candles[candles.length - 1]?.time
   if (typeof lastTime !== 'number') return []
 
-  const drawingTimes = drawings.flatMap(drawing => drawing.points)
-    .map(point => point.time)
-    .filter(Number.isFinite)
-  const furthestDrawingTime = Math.max(lastTime, ...drawingTimes)
+  const drawingTimes = drawings
+    .flatMap(drawing => drawing.points)
+    .map(point => normalizeChartTime(point.time))
+    .filter(time => Number.isFinite(time) && time > lastTime)
+
+  const furthestDrawingTime = drawingTimes.length > 0
+    ? Math.max(lastTime, ...drawingTimes)
+    : lastTime
   const projectionDays = Math.max(
     FUTURE_PROJECTION_DAYS,
     Math.ceil((furthestDrawingTime - lastTime) / SECONDS_PER_DAY),
   )
+
   const projectionTimes = new Set(
     Array.from({ length: projectionDays }, (_, index) => (
       lastTime + (index + 1) * SECONDS_PER_DAY
@@ -67,7 +72,7 @@ const buildFutureProjectionTimes = (candles, drawings) => {
 
   return Array.from(projectionTimes)
     .sort((first, second) => first - second)
-    .map(time => ({ time }))
+    .map(time => ({ time, value: 0 }))
 }
 
 const getOverlayArrayHash = (items, getLastTime) => {
@@ -96,6 +101,7 @@ const getCandleHash = candles => getOverlayArrayHash(candles, candle => candle?.
 const areAnalysisDrawingOverlayPropsEqual = (previous, next) => (
   previous.chart === next.chart &&
   previous.series === next.series &&
+  previous.target === next.target &&
   hasSameDrawings(previous.drawings, next.drawings) &&
   getEnergySurgeHash(previous.energySurges) === getEnergySurgeHash(next.energySurges) &&
   getCandleHash(previous.candles) === getCandleHash(next.candles) &&
@@ -120,13 +126,24 @@ const AnalysisDrawingOverlay = React.memo(({
   activeTool,
   selectedDrawingIndex,
   onDrawingPointerDown,
+  target = 'analysis',
 }) => {
   if (!chart || !series) return null
 
   const toCoordinates = (point) => {
-    const rawX = chart.timeScale().timeToCoordinate(point.time)
+    const time = normalizeChartTime(point.time)
+    let rawX = null
+
+    if (point.inProjection && Number.isFinite(point.logical)) {
+      rawX = chart.timeScale().logicalToCoordinate(point.logical)
+    } else if (Number.isFinite(time)) {
+      rawX = chart.timeScale().timeToCoordinate(time)
+    }
     const y = series.priceToCoordinate(point.price)
-    return { x: rawX, y }
+    return {
+      x: Number.isFinite(rawX) ? rawX : null,
+      y: Number.isFinite(y) ? y : null,
+    }
   }
   const renderDrawing = (drawing, key, drawingIndex = null, isPreview = false) => {
     const points = drawing.points.map(toCoordinates)
@@ -152,7 +169,7 @@ const AnalysisDrawingOverlay = React.memo(({
       if (!selectable) return
       event.preventDefault()
       event.stopPropagation()
-      onDrawingPointerDown(drawingIndex, pointIndex, event)
+      onDrawingPointerDown(drawingIndex, pointIndex, event, target)
     }
 
     const handle = (cx, cy, i) => {
@@ -309,7 +326,13 @@ const AnalysisDrawingOverlay = React.memo(({
 
     return null
   }
-  const draftPoints = draft && preview ? [...draft.points, preview] : draft?.points
+  const visibleDrawings = drawings.filter(drawing => (
+    (drawing.chartId ?? 'analysis') === target
+  ))
+  const visibleDraft = draft && (draft.chartId ?? 'analysis') === target ? draft : null
+  const draftPoints = visibleDraft && preview
+    ? [...visibleDraft.points, preview]
+    : visibleDraft?.points
 
   // ===============================|Mostra no Gráfico os pontos de maior energia|=============================== //
   return (
@@ -374,8 +397,16 @@ const AnalysisDrawingOverlay = React.memo(({
           )
         })
       }
-      {drawings.map((drawing, index) => renderDrawing(drawing, `drawing-${index}`, index))}
-      {draft && renderDrawing({ ...draft, points: draftPoints }, 'drawing-preview', null, true)}
+      {visibleDrawings.map((drawing, index) => {
+        const originalIndex = drawings.indexOf(drawing)
+        return renderDrawing(drawing, `drawing-${target}-${originalIndex}`, originalIndex)
+      })}
+      {visibleDraft && renderDrawing(
+        { ...visibleDraft, points: draftPoints },
+        `drawing-preview-${target}`,
+        null,
+        true,
+      )}
     </svg>
   )
 }, areAnalysisDrawingOverlayPropsEqual)
@@ -422,12 +453,80 @@ const parseChartTime = (closeTime, fallbackIndex) => {
   if (Number.isNaN(date.getTime())) return fallbackIndex + 1
 
   // Ajusta para UTC-3 (Brasília) sem alterar a hora exibida
-  // Se a data já está em UTC, subtrai 3 horas
-  const brasiliaOffset = +3 // UTC+3
+  const brasiliaOffset = +3
   const utcTimestamp = date.getTime()
   const brasiliaTimestamp = utcTimestamp - (brasiliaOffset * 60 * 60 * 1000)
 
   return Math.floor(brasiliaTimestamp / 1000)
+}
+
+const normalizeChartTime = (time) => {
+  if (typeof time === 'number') {
+    return time > 9999999999 ? Math.floor(time / 1000) : time
+  }
+
+  if (
+    time &&
+    typeof time === 'object' &&
+    Number.isInteger(time.year) &&
+    Number.isInteger(time.month) &&
+    Number.isInteger(time.day)
+  ) {
+    return Math.floor(Date.UTC(time.year, time.month - 1, time.day) / 1000)
+  }
+
+  if (typeof time === 'string') {
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(time)
+    if (dateOnlyMatch) {
+      return Math.floor(Date.UTC(
+        Number(dateOnlyMatch[1]),
+        Number(dateOnlyMatch[2]) - 1,
+        Number(dateOnlyMatch[3]),
+      ) / 1000)
+    }
+
+    const parsed = new Date(time)
+    if (!Number.isNaN(parsed.getTime())) {
+      return Math.floor(parsed.getTime() / 1000)
+    }
+
+    return null
+  }
+
+  return null
+}
+
+const resolveProjectionDrawingPoint = (chart, candles, event) => {
+  if (!event?.point) return null
+
+  const logical = chart?.timeScale().coordinateToLogical(event.point.x)
+  const lastTime = candles[candles.length - 1]?.time
+  const previousTime = candles[candles.length - 2]?.time
+  if (!Number.isFinite(lastTime) || !Number.isFinite(logical)) return null
+
+  const lastCoordinate = chart.timeScale().timeToCoordinate(lastTime)
+  const lastIndex = Number.isFinite(lastCoordinate)
+    ? chart.timeScale().coordinateToLogical(lastCoordinate)
+    : candles.length - 1
+
+  if (Number.isFinite(lastIndex) && logical > lastIndex) {
+    const eventInterval = Number.isFinite(previousTime)
+      ? Math.max(1, lastTime - previousTime)
+      : SECONDS_PER_DAY
+    return {
+      time: lastTime + (Math.round(logical - lastIndex) * eventInterval),
+      logical,
+      inProjection: true,
+    }
+  }
+
+  return {
+    time: normalizeChartTime(
+      event.time ?? chart.timeScale().coordinateToTime(event.point.x),
+    ),
+    logical,
+    inProjection: false,
+  }
 }
 
 const buildRenkoCandles = (movements) => {
@@ -1120,15 +1219,18 @@ const GraphicsRenko = () => {
   const primaryCandlestickSeriesMetaRef = React.useRef(null);
   const hadPrimaryRenkoCandlesRef = React.useRef(false);
   const lastPrimaryChartSymbolRef = React.useRef(activeSymbol);
+  const primaryCandlesRef = React.useRef([]);
   const analysisChartLifecycleRef = React.useRef(null);
   const candlestickSeriesRef = React.useRef(null);
   const livePriceSeriesRef = React.useRef(null);
   const futureProjectionSeriesRef = React.useRef(null);
+  const primaryFutureProjectionSeriesRef = React.useRef(null);
   const retestLevelSeriesRef = React.useRef(new Map());
   const retestLevelMarkersRef = React.useRef(new Map());
   const candlestickSeriesMetaRef = React.useRef(null);
   const signalChartTimeCacheRef = React.useRef(new WeakMap());
   const hadRenkoCandlesRef = React.useRef(false);
+  const analysisCandlesRef = React.useRef([]);
   const lastChartSymbolRef = React.useRef(activeSymbol);
   const [activeAnalysisTool, setActiveAnalysisTool] = React.useState('cursor');
   const [analysisDrawings, setAnalysisDrawings] = React.useState([]);
@@ -1137,6 +1239,8 @@ const GraphicsRenko = () => {
   const [analysisRenderVersion, setAnalysisRenderVersion] = React.useState(0);
   const [analysisChart, setAnalysisChart] = React.useState(null);
   const [analysisSeries, setAnalysisSeries] = React.useState(null);
+  const [primaryAnalysisChart, setPrimaryAnalysisChart] = React.useState(null);
+  const [primaryAnalysisSeries, setPrimaryAnalysisSeries] = React.useState(null);
   const [selectedAnalysisDrawing, setSelectedAnalysisDrawing] = React.useState(null);
   const selectedAnalysisDrawingRef = React.useRef(null);
   const activeAnalysisToolRef = React.useRef(activeAnalysisTool);
@@ -1171,10 +1275,17 @@ const GraphicsRenko = () => {
   }, [simulationResetVersion])
 
   React.useEffect(() => {
-    const getChartPoint = (event) => {
-      const chart = chartRef.current
-      const series = candlestickSeriesRef.current
-      const bounds = chartContainerRef.current?.getBoundingClientRect()
+    const getChartPoint = (event, chartId) => {
+      const chart = chartId === 'primary'
+        ? primaryChartRef.current
+        : chartRef.current
+      const series = chartId === 'primary'
+        ? primaryCandlestickSeriesRef.current
+        : candlestickSeriesRef.current
+      const containerRef = chartId === 'primary'
+        ? primaryChartContainerRef
+        : chartContainerRef
+      const bounds = containerRef.current?.getBoundingClientRect()
       if (!chart || !series || !bounds) return null
 
       const priceScaleWidth = chart.priceScale('right').width()
@@ -1185,22 +1296,44 @@ const GraphicsRenko = () => {
       const x = Math.max(0, Math.min(chartWidth - 1, event.clientX - bounds.left))
       const y = Math.max(0, Math.min(chartHeight - 1, event.clientY - bounds.top))
 
-      const time = chart.timeScale().coordinateToTime(x)
+      const resolved = resolveProjectionDrawingPoint(
+        chart,
+        chartId === 'primary'
+          ? primaryCandlesRef.current
+          : analysisCandlesRef.current,
+        { point: { x, y } },
+      )
+      const time = resolved?.time
       const price = series.coordinateToPrice(y)
-      if (time === null || price === null) return null
-      return { x, y, time, price }
+      if (!Number.isFinite(time) || !Number.isFinite(price)) return null
+      return {
+        x,
+        y,
+        time,
+        price,
+        logical: resolved?.logical,
+        inProjection: resolved?.inProjection,
+      }
     }
     const handlePointerMove = (event) => {
       const drag = analysisDragRef.current
-      const chart = chartRef.current
-      const series = candlestickSeriesRef.current
+      const chartId = drag?.chartId ?? 'analysis'
+      const chart = chartId === 'primary'
+        ? primaryChartRef.current
+        : chartRef.current
+      const series = chartId === 'primary'
+        ? primaryCandlestickSeriesRef.current
+        : candlestickSeriesRef.current
       if (!drag || !chart || !series) return
 
-      const current = getChartPoint(event)
+      const current = getChartPoint(event, chartId)
       if (!current) return
 
       setAnalysisDrawings(drawings => drawings.map((drawing, index) => {
         if (index !== drag.drawingIndex) return drawing
+
+        const horizontalMoved = Math.abs(current.x - drag.startPoint.x) >= 3
+        const verticalMoved = Math.abs(current.y - drag.startPoint.y) >= 3
 
         return {
           ...drawing,
@@ -1209,8 +1342,18 @@ const GraphicsRenko = () => {
               ? {
                 time: drawing.type === 'support' || drawing.type === 'resistance'
                   ? point.time
-                  : current.time,
-                price: current.price,
+                  : horizontalMoved
+                    ? current.time
+                    : point.time,
+                logical: drawing.type === 'trendline' || drawing.type === 'channel'
+                  ? current.logical
+                  : point.logical,
+                inProjection: drawing.type === 'trendline' || drawing.type === 'channel'
+                  ? current.inProjection
+                  : point.inProjection,
+                price: verticalMoved || horizontalMoved
+                  ? current.price
+                  : point.price,
               }
               : point
           )),
@@ -1264,15 +1407,29 @@ const GraphicsRenko = () => {
   }, [])
 
   // MIG-F3: keep the overlay handler stable until its drawing data changes.
-  const handleAnalysisDrawingPointerDown = React.useCallback((drawingIndex, pointIndex, event) => {
-    const chart = chartRef.current
-    const series = candlestickSeriesRef.current
-    const bounds = chartContainerRef.current?.getBoundingClientRect()
+  const handleAnalysisDrawingPointerDown = React.useCallback((drawingIndex, pointIndex, event, chartId = 'analysis') => {
+    const chart = chartId === 'primary'
+      ? primaryChartRef.current
+      : chartRef.current
+    const series = chartId === 'primary'
+      ? primaryCandlestickSeriesRef.current
+      : candlestickSeriesRef.current
+    const containerRef = chartId === 'primary'
+      ? primaryChartContainerRef
+      : chartContainerRef
+    const bounds = containerRef.current?.getBoundingClientRect()
     if (!chart || !series || !bounds || !Number.isInteger(pointIndex)) return
 
     const x = event.clientX - bounds.left
     const y = event.clientY - bounds.top
-    const time = chart.timeScale().coordinateToTime(x)
+    const resolved = resolveProjectionDrawingPoint(
+      chart,
+      chartId === 'primary'
+        ? primaryCandlesRef.current
+        : analysisCandlesRef.current,
+      { point: { x, y } },
+    )
+    const time = resolved?.time
     const price = series.coordinateToPrice(y)
     if (time === null || price === null) return
 
@@ -1283,6 +1440,7 @@ const GraphicsRenko = () => {
     analysisDragRef.current = {
       drawingIndex,
       pointIndex,
+      chartId,
       startPoint: { x, y, time, price },
     }
   }, [analysisDrawings])
@@ -1438,10 +1596,22 @@ const GraphicsRenko = () => {
   const primaryRenkoCandles = React.useMemo(() => buildRenkoCandles(
     selectedTrendPrimaryMarket?.movements || []
   ), [selectedTrendPrimaryMarket])
+  analysisCandlesRef.current = renkoCandles
+  primaryCandlesRef.current = primaryRenkoCandles
   // FIX: keep projection data stable across renders unrelated to candles or drawings.
   const futureProjectionData = React.useMemo(
-    () => buildFutureProjectionTimes(renkoCandles, analysisDrawings),
+    () => buildFutureProjectionTimes(
+      renkoCandles,
+      analysisDrawings.filter(drawing => (drawing.chartId ?? 'analysis') === 'analysis'),
+    ),
     [renkoCandles, analysisDrawings],
+  )
+  const primaryFutureProjectionData = React.useMemo(
+    () => buildFutureProjectionTimes(
+      primaryRenkoCandles,
+      analysisDrawings.filter(drawing => drawing.chartId === 'primary'),
+    ),
+    [primaryRenkoCandles, analysisDrawings],
   )
 
   const selectedFullPriceMarket = React.useMemo(() => {
@@ -1586,14 +1756,126 @@ const GraphicsRenko = () => {
       lastValueVisible: true,
       crosshairMarkerVisible: true,
     })
+    primaryFutureProjectionSeriesRef.current = chart.addSeries(LineSeries, {
+      color: 'rgba(0, 0, 0, 0)',
+      lineWidth: 1,
+      priceScaleId: '',
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    })
     primaryCandlestickSeriesMetaRef.current = { current: null }
+    setPrimaryAnalysisChart(chart)
+    setPrimaryAnalysisSeries(primaryCandlestickSeriesRef.current)
+
+    const drawingPointFromEvent = (event) => {
+      if (!event.point) return null
+      const price = primaryCandlestickSeriesRef.current?.coordinateToPrice(event.point.y)
+      if (price === null || price === undefined) return null
+      const resolved = resolveProjectionDrawingPoint(
+        primaryChartRef.current,
+        primaryCandlesRef.current,
+        event,
+      )
+      const time = resolved?.time
+      if (!Number.isFinite(time)) return null
+      return {
+        time,
+        price,
+        logical: resolved.logical,
+        inProjection: resolved.inProjection,
+      }
+    }
+
+    const handleChartClick = (event) => {
+      const tool = activeAnalysisToolRef.current
+      if (tool === 'cursor') return
+
+      const point = drawingPointFromEvent(event)
+      if (!point) return
+
+      const chartPoint = { ...point, chartId: 'primary' }
+      if (tool === 'support' || tool === 'resistance') {
+        setAnalysisDrawings(current => [
+          ...current,
+          { type: tool, chartId: 'primary', points: [chartPoint] },
+        ])
+        setActiveAnalysisTool('cursor')
+        activeAnalysisToolRef.current = 'cursor'
+        return
+      }
+
+      const requiredPoints = tool === 'channel' ? 3 : 2
+      const currentDraft = analysisDraftRef.current
+      const nextDraft = currentDraft?.type === tool && currentDraft?.chartId === 'primary'
+        ? { ...currentDraft, points: [...currentDraft.points, chartPoint] }
+        : { type: tool, chartId: 'primary', points: [chartPoint] }
+
+      if (nextDraft.points.length === requiredPoints) {
+        setAnalysisDrawings(current => [...current, nextDraft])
+        analysisDraftRef.current = null
+        setAnalysisDraft(null)
+        setAnalysisPreview(null)
+        setActiveAnalysisTool('cursor')
+        activeAnalysisToolRef.current = 'cursor'
+      } else {
+        analysisDraftRef.current = nextDraft
+        setAnalysisDraft(nextDraft)
+        setAnalysisPreview(null)
+      }
+    }
+
+    const handleCrosshairMove = (event) => {
+      if (analysisDraftRef.current?.chartId !== 'primary') return
+      setAnalysisPreview(drawingPointFromEvent(event))
+    }
+
+    let primaryRefreshFrameId = null
+    let lastPrimaryViewport = null
+    const refreshPrimaryDrawings = () => {
+      const logicalRange = chart.timeScale().getVisibleLogicalRange()
+      const viewport = [
+        logicalRange?.from ?? null,
+        logicalRange?.to ?? null,
+        container.clientWidth,
+        container.clientHeight,
+      ]
+      if (
+        lastPrimaryViewport &&
+        viewport.every((value, index) => value === lastPrimaryViewport[index])
+      ) return
+      lastPrimaryViewport = viewport
+      if (primaryRefreshFrameId !== null) return
+
+      primaryRefreshFrameId = requestAnimationFrame(() => {
+        primaryRefreshFrameId = null
+        setAnalysisRenderVersion(version => version + 1)
+      })
+    }
+
+    chart.subscribeClick(handleChartClick)
+    chart.subscribeCrosshairMove(handleCrosshairMove)
+    chart.timeScale().subscribeVisibleLogicalRangeChange(refreshPrimaryDrawings)
+    chart.timeScale().subscribeVisibleTimeRangeChange(refreshPrimaryDrawings)
+    chart.timeScale().subscribeSizeChange(refreshPrimaryDrawings)
 
     return () => {
+      chart.unsubscribeClick(handleChartClick)
+      chart.unsubscribeCrosshairMove(handleCrosshairMove)
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(refreshPrimaryDrawings)
+      chart.timeScale().unsubscribeVisibleTimeRangeChange(refreshPrimaryDrawings)
+      chart.timeScale().unsubscribeSizeChange(refreshPrimaryDrawings)
+      if (primaryRefreshFrameId !== null) {
+        cancelAnimationFrame(primaryRefreshFrameId)
+      }
       chart.remove()
       primaryChartRef.current = null
       primaryCandlestickSeriesRef.current = null
       primaryLivePriceSeriesRef.current = null
+      primaryFutureProjectionSeriesRef.current = null
       primaryCandlestickSeriesMetaRef.current = null
+      setPrimaryAnalysisChart(null)
+      setPrimaryAnalysisSeries(null)
       hadPrimaryRenkoCandlesRef.current = false
     }
   }, [isTrend])
@@ -1624,6 +1906,12 @@ const GraphicsRenko = () => {
     }
     hadPrimaryRenkoCandlesRef.current = primaryRenkoCandles.length > 0
   }, [primaryRenkoCandles, primaryLivePriceProjection, activeSymbol, isTrend])
+
+  React.useEffect(() => {
+    if (!primaryFutureProjectionSeriesRef.current) return
+    primaryFutureProjectionSeriesRef.current.setData(primaryFutureProjectionData)
+    setAnalysisRenderVersion(version => version + 1)
+  }, [primaryFutureProjectionData, primaryAnalysisChart])
 
   React.useEffect(() => {
     if (!chartContainerRef.current) return
@@ -1718,10 +2006,22 @@ const GraphicsRenko = () => {
     candlestickSeriesRef.current.chartMarkers = chartMarkersRef
 
     const drawingPointFromEvent = (event) => {
-      if (!event.point || event.time === undefined || event.time === null) return null
+      if (!event.point) return null
       const price = candlestickSeriesRef.current?.coordinateToPrice(event.point.y)
       if (price === null || price === undefined) return null
-      return { time: event.time, price }
+      const resolved = resolveProjectionDrawingPoint(
+        chartRef.current,
+        analysisCandlesRef.current,
+        event,
+      )
+      const time = resolved?.time
+      if (!Number.isFinite(time)) return null
+      return {
+        time,
+        price,
+        logical: resolved.logical,
+        inProjection: resolved.inProjection,
+      }
     }
 
     const handleChartClick = (event) => {
@@ -1730,9 +2030,13 @@ const GraphicsRenko = () => {
 
       const point = drawingPointFromEvent(event)
       if (!point) return
+      const chartPoint = { ...point, chartId: 'analysis' }
 
       if (tool === 'support' || tool === 'resistance') {
-        setAnalysisDrawings(current => [...current, { type: tool, points: [point] }])
+        setAnalysisDrawings(current => [
+          ...current,
+          { type: tool, chartId: 'analysis', points: [chartPoint] },
+        ])
         setActiveAnalysisTool('cursor')
         activeAnalysisToolRef.current = 'cursor'
         return
@@ -1740,9 +2044,9 @@ const GraphicsRenko = () => {
 
       const requiredPoints = tool === 'channel' ? 3 : 2
       const currentDraft = analysisDraftRef.current
-      const nextDraft = currentDraft?.type === tool
-        ? { ...currentDraft, points: [...currentDraft.points, point] }
-        : { type: tool, points: [point] }
+      const nextDraft = currentDraft?.type === tool && currentDraft?.chartId === 'analysis'
+        ? { ...currentDraft, points: [...currentDraft.points, chartPoint] }
+        : { type: tool, chartId: 'analysis', points: [chartPoint] }
 
       if (nextDraft.points.length === requiredPoints) {
         setAnalysisDrawings(current => [...current, nextDraft])
@@ -1760,6 +2064,7 @@ const GraphicsRenko = () => {
 
     const handleCrosshairMove = (event) => {
       if (!analysisDraftRef.current) return
+      if (analysisDraftRef.current?.chartId !== 'analysis') return
       const point = drawingPointFromEvent(event)
       setAnalysisPreview(point)
     }
@@ -1928,6 +2233,7 @@ const GraphicsRenko = () => {
     if (!futureProjectionSeriesRef.current) return
     // FIX: avoid resetting projection data on unrelated Schrodinger snapshots.
     futureProjectionSeriesRef.current.setData(futureProjectionData)
+    setAnalysisRenderVersion(version => version + 1)
   }, [futureProjectionData, analysisChart])
 
   //-------------------------/Calendário/-------------------------
@@ -2073,6 +2379,7 @@ const GraphicsRenko = () => {
                 activeTool={activeAnalysisTool}
                 selectedDrawingIndex={selectedAnalysisDrawing}
                 onDrawingPointerDown={handleAnalysisDrawingPointerDown}
+                target="analysis"
               />
               <div className='button-simulation' hidden={!isTrend}>
                 <button
@@ -2194,6 +2501,19 @@ const GraphicsRenko = () => {
             {!isTrend && (
               <div className="graphics-renko__chart graphics-renko__primary-chart" ref={primaryChartContainerRef}>
                 <div className="graphics-renko__chart-title">Index</div>
+                <AnalysisDrawingOverlay
+                  chart={primaryAnalysisChart}
+                  series={primaryAnalysisSeries}
+                  drawings={analysisDrawings}
+                  candles={primaryRenkoCandles}
+                  draft={analysisDraft}
+                  preview={analysisPreview}
+                  renderVersion={analysisRenderVersion}
+                  activeTool={activeAnalysisTool}
+                  selectedDrawingIndex={selectedAnalysisDrawing}
+                  onDrawingPointerDown={handleAnalysisDrawingPointerDown}
+                  target="primary"
+                />
                 {primaryRenkoCandles.length === 0 && (
                   <div className="graphics-renko__empty">
                     No trendPrimary history available for this asset.

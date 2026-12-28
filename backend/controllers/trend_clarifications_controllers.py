@@ -763,28 +763,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
-                elif (
-                    not added_movement
-                    and last_pivot_rally_sec_high is not None
-                    and price <= last_pivot_rally_sec_high - (confirmar * 1.2)
-                ):
-                    state = "tendencia_baixa"
-                    current_trend = "Baixa"
-                    bottom = price
-                    last_pivot_down = price
-                    last_pivot_rally_sec_high = None
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Baixa (venda)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
-
-
             elif current_trend == "Baixa":
                 # vindo de tendência de baixa
                 if not added_movement and price > top:
@@ -861,7 +839,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
-
                 elif (
                     not added_movement
                     and last_pivot_rally_low is not None
@@ -883,26 +860,6 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
-                elif (
-                    not added_movement
-                    and last_pivot_rally_sec_low is not None
-                    and price >= last_pivot_rally_sec_low + (confirmar * 1.2)
-                ):
-                    state = "tendencia_alta"
-                    current_trend = "Alta"
-                    last_pivot_high = price
-                    top = price
-                    last_pivot_rally_sec_low = None
-                    reference_point = price
-                    movements.append(
-                        {
-                            "closeTime": tempo,
-                            "closePrice": price,
-                            "tipo": "Tendência Alta (compra)",
-                            "limite": limit,
-                        }
-                    )
-                    added_movement = True
 
                     
 
