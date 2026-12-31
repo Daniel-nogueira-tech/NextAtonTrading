@@ -10,6 +10,32 @@ import json
 from io import StringIO
 from concurrent.futures import ThreadPoolExecutor
 from utils.klines_correlation import MAX_DOWNLOAD_WORKERS
+from threading import Lock
+import copy
+import time as time_module
+
+
+_CORRELATION_INDEX_CACHE = {}
+_CORRELATION_INDEX_CACHE_LOCK = Lock()
+_CORRELATION_INDEX_CACHE_MAX_SIZE = 16
+
+
+def _correlation_interval_seconds(interval):
+    if not interval:
+        return 300
+    try:
+        value = int(interval[:-1])
+        unit = interval[-1].lower()
+        multipliers = {"m": 60, "h": 3600, "d": 86400}
+        return value * multipliers.get(unit, 60)
+    except (TypeError, ValueError):
+        return 300
+
+
+def _correlation_next_expiration(interval):
+    interval_seconds = _correlation_interval_seconds(interval)
+    now = time_module.time()
+    return ((int(now) // interval_seconds) + 1) * interval_seconds
 
 
 def data_correlations():
@@ -104,6 +130,17 @@ def _get_index_data(symbol, time, mode, total, start, end):
 
 # RETORNA O INDICE
 def index_correlated(time, mode, total=5000, start=None, end=None):
+    cache_key = (time, mode, total, start, end)
+
+    with _CORRELATION_INDEX_CACHE_LOCK:
+        snapshot = _CORRELATION_INDEX_CACHE.get(cache_key)
+        if snapshot:
+            if mode == "simulation" or snapshot["expires_at"] > time_module.time():
+                return copy.deepcopy(snapshot["index"])
+
+    with _CORRELATION_INDEX_CACHE_LOCK:
+        snapshot = _CORRELATION_INDEX_CACHE.get(cache_key)
+
     correlated_assets = get_all_correlated_assets() or {}
     selected_assets = {
         symbol: assets[assets > 0].sort_values(ascending=False).head(10)
@@ -115,13 +152,47 @@ def index_correlated(time, mode, total=5000, start=None, end=None):
         for assets in selected_assets.values()
         for asset in assets.index
     ))
+    cached_asset_data = snapshot.get("prepared_asset_data", {}) if snapshot else {}
+
     def download_asset(asset):
         try:
-            return asset, _get_index_data(
-                asset, time, mode, total, start, end
+            download_total = 1000 if mode == "real" else total
+            latest_df = _get_index_data(
+                asset, time, mode, download_total, start, end
             )
+
+            if mode == "real" and latest_df is not None and asset in cached_asset_data:
+                latest_df = latest_df.copy()
+                latest_df = latest_df[
+                    ["open_time", "open", "high", "low", "close", "volume"]
+                ]
+                latest_df.loc[:, "open_time"] = pd.to_numeric(
+                    latest_df["open_time"], errors="coerce"
+                )
+                for column in ["open", "high", "low", "close", "volume"]:
+                    latest_df.loc[:, column] = pd.to_numeric(
+                        latest_df[column], errors="coerce"
+                    )
+
+                previous_df = cached_asset_data[asset].copy()
+                previous_df = previous_df.reset_index()
+                previous_df.columns = [
+                    column.replace(f"_{asset}", "")
+                    for column in previous_df.columns
+                ]
+
+                latest_df = latest_df.dropna()
+                previous_df = previous_df.dropna()
+                merged_df = pd.concat(
+                    [previous_df, latest_df],
+                    ignore_index=True,
+                ).drop_duplicates(subset=["open_time"], keep="last")
+                latest_df = merged_df.sort_values("open_time").tail(total)
+
+            return asset, latest_df
         except Exception as error:
             print(f"Erro ao baixar dados para o índice de {asset}: {error}")
+            return asset, None
 
     with ThreadPoolExecutor(
         max_workers=max(1, min(MAX_DOWNLOAD_WORKERS, len(asset_symbols)))
@@ -181,6 +252,18 @@ def index_correlated(time, mode, total=5000, start=None, end=None):
 
     delete_correlated_index_table()
     save_correlated_index(correlation_index)
+
+    cache_snapshot = {
+        "index": copy.deepcopy(correlation_index),
+        "prepared_asset_data": copy.deepcopy(prepared_asset_data),
+        "expires_at": _correlation_next_expiration(time) if mode == "real" else 0,
+    }
+    with _CORRELATION_INDEX_CACHE_LOCK:
+        _CORRELATION_INDEX_CACHE[cache_key] = cache_snapshot
+        if len(_CORRELATION_INDEX_CACHE) > _CORRELATION_INDEX_CACHE_MAX_SIZE:
+            oldest_key = next(iter(_CORRELATION_INDEX_CACHE))
+            del _CORRELATION_INDEX_CACHE[oldest_key]
+
     return correlation_index
 
 # pega assets de correlação
