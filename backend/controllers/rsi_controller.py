@@ -5,6 +5,66 @@ from utils.klines import get_klines
 from controllers.symbols_controller import get_stored_symbols
 from controllers.data_to_simulation_controllers import get_klines_data_simulation
 from controllers.trend_clarifications_controllers import trend_clarifications_atr
+from threading import Lock
+import copy
+import time as time_module
+
+
+_RSI_CACHE = {}
+_RSI_CACHE_LOCK = Lock()
+_RSI_CACHE_MAX_SIZE = 16
+
+
+def _rsi_interval_seconds(interval):
+    if not interval:
+        return 300
+    try:
+        value = int(interval[:-1])
+        unit = interval[-1].lower()
+        multipliers = {"m": 60, "h": 3600, "d": 86400}
+        return value * multipliers.get(unit, 60)
+    except (TypeError, ValueError):
+        return 300
+
+
+def _rsi_next_expiration(interval):
+    interval_seconds = _rsi_interval_seconds(interval)
+    now = time_module.time()
+    return ((int(now) // interval_seconds) + 1) * interval_seconds
+
+
+def _rsi_series_signature(closes, series_times):
+    return tuple(zip(series_times, closes))
+
+
+def _calculate_incremental_rsi(closes, period, previous_snapshot):
+    previous_closes = previous_snapshot["closes"]
+    previous_times = previous_snapshot["times"]
+    start_index = len(previous_closes)
+
+    avg_gain = previous_snapshot["avg_gain"]
+    avg_loss = previous_snapshot["avg_loss"]
+    rsi_values = copy.deepcopy(previous_snapshot["rsi_values"])
+    alpha = 2 / (period + 1)
+
+    for i in range(start_index, len(closes)):
+        delta = closes[i] - closes[i - 1]
+        gain = max(delta, 0)
+        loss = max(-delta, 0)
+
+        avg_gain = (gain * alpha) + (avg_gain * (1 - alpha))
+        avg_loss = (loss * alpha) + (avg_loss * (1 - alpha))
+
+        if avg_loss == 0:
+            rsi = 100 if avg_gain > 0 else 0
+        else:
+            rs = avg_gain / avg_loss
+            rsi = 100 - (100 / (1 + rs))
+
+        rsi_values.append(rsi)
+
+    rsi_series = pd.Series(rsi_values)
+    return rsi_series, rsi_values, avg_gain, avg_loss
 
 
 # Funcao para calcular o RSI
@@ -84,30 +144,77 @@ def _get_rsi_single(symbol="BTCUSDT", period=14, media_period=6, mode="", time="
     if mode not in ["real", "simulation"]:
         raise ValueError("mode deve ser 'real' ou 'simulation'")
 
+    symbol = str(symbol).strip().upper()
+    cache_key = (symbol, period, media_period, mode, time)
+
+    with _RSI_CACHE_LOCK:
+        snapshot = _RSI_CACHE.get(cache_key)
+        if (
+            snapshot
+            and (
+                mode == "simulation"
+                or snapshot["expires_at"] > time_module.time()
+            )
+        ):
+            return copy.deepcopy(snapshot["result"])
+
     try:
-        if mode == "simulation":
-            klines = get_klines_data_simulation(symbol)
+        trend_results = trend_clarifications_atr(symbols=symbol, time=time, mode=mode)
+        atr_closes, atr_times = _extract_clarification_series(trend_results)
+
+        if atr_closes:
+            closes = atr_closes
+            series_times = atr_times
         else:
-            klines = get_klines(symbol, time)
+            if mode == "simulation":
+                klines = get_klines_data_simulation(symbol)
+            else:
+                klines = get_klines(symbol, time)
+
+            if not klines:
+                return []
+
+            closes = [_get_close(k) for k in klines]
+            series_times = [_get_time(k) for k in klines]
     except Exception as e:
         print(f"Erro ao buscar dados: {str(e)}")
         return []
 
-    if not klines:
-        return []
+    current_signature = _rsi_series_signature(closes, series_times)
+    with _RSI_CACHE_LOCK:
+        snapshot = _RSI_CACHE.get(cache_key)
 
-    trend_results = trend_clarifications_atr(symbols=symbol, time=time, mode=mode)
-    atr_closes, atr_times = _extract_clarification_series(trend_results)
+    incremental = (
+        snapshot
+        and len(snapshot["closes"]) <= len(closes)
+        and snapshot["times"] == series_times[:len(snapshot["times"])]
+        and snapshot["closes"] == closes[:len(snapshot["closes"])]
+    )
 
-    if atr_closes:
-        closes = atr_closes
-        series_times = atr_times
+    if incremental:
+        rsi_series, rsi_values, avg_gain, avg_loss = _calculate_incremental_rsi(
+            closes,
+            period,
+            snapshot,
+        )
     else:
-        closes = [_get_close(k) for k in klines]
-        series_times = [_get_time(k) for k in klines]
+        rsi_series = calculate_rsi(closes, period).fillna(0)
+        rsi_values = rsi_series.tolist()
+        if len(closes) > 1:
+            series = pd.Series(closes)
+            delta = series.diff()
+            gains = delta.clip(lower=0)
+            losses = -delta.clip(upper=0)
+            alpha = 2 / (period + 1)
+            avg_gain_series = gains.ewm(span=period, adjust=False).mean()
+            avg_loss_series = losses.ewm(span=period, adjust=False).mean()
+            avg_gain = float(avg_gain_series.iloc[-1])
+            avg_loss = float(avg_loss_series.iloc[-1])
+        else:
+            avg_gain = 0.0
+            avg_loss = 0.0
 
-    rsi_values = calculate_rsi(closes, period).fillna(0)
-    rsi_ma = rsi_values.rolling(window=media_period).mean().fillna(0)
+    rsi_ma = rsi_series.rolling(window=media_period).mean().fillna(0)
 
     result = []
 
@@ -120,7 +227,24 @@ def _get_rsi_single(symbol="BTCUSDT", period=14, media_period=6, mode="", time="
             }
         )
 
-    return result
+    cache_snapshot = {
+        "data_signature": current_signature,
+        "closes": copy.deepcopy(closes),
+        "times": copy.deepcopy(series_times),
+        "rsi_values": copy.deepcopy(rsi_values),
+        "avg_gain": avg_gain,
+        "avg_loss": avg_loss,
+        "result": copy.deepcopy(result),
+        "expires_at": _rsi_next_expiration(time) if mode == "real" else 0,
+    }
+
+    with _RSI_CACHE_LOCK:
+        _RSI_CACHE[cache_key] = cache_snapshot
+        if len(_RSI_CACHE) > _RSI_CACHE_MAX_SIZE:
+            oldest_key = next(iter(_RSI_CACHE))
+            del _RSI_CACHE[oldest_key]
+
+    return copy.deepcopy(result)
 
 
 def get_rsi(symbols=None, symbol=None, period=15, media_period=15, mode=""):
