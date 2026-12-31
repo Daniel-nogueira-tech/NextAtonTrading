@@ -14,7 +14,7 @@ client = Client()
 
 
 # --------------------------------------------------
-# 📊 1️⃣  Baixar múltiplos anos do ativo primario
+# 📊 1️⃣  Baixar múltiplos anos do ativo primario para simular
 # --------------------------------------------------
 def download_historical_klines(
     symbol, intervalo, start_year, end_year, date_start=None, date_end=None

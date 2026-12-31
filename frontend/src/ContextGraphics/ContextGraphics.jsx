@@ -425,7 +425,7 @@ export const ContextGraphicsProvider = ({ children }) => {
                     schrodingerData
                 ] = await Promise.all([
                     requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}`),
-                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index`),
+                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index?mode=${mode}&time=5m`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}`),
                     requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}`),
                     requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}`),
@@ -453,7 +453,7 @@ export const ContextGraphicsProvider = ({ children }) => {
                     schrodingerData
                 ] = await Promise.all([
                     requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}&symbol=${activeSymbol}`),
-                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index?symbol=${activeSymbol}`),
+                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index?mode=${mode}&time=5m&symbol=${activeSymbol}`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}&symbol=${activeSymbol}`),
                     requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}&symbol=${activeSymbol}`),
                     requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}&symbol=${activeSymbol}`),

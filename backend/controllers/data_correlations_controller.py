@@ -233,8 +233,32 @@ def index_correlated(time, mode, total=5000, start=None, end=None):
         ]
 
         if aligned_data:
-            # Usa somente candles existentes para todos os componentes do índice.
-            index_data = pd.concat(aligned_data, axis=1, join="inner").dropna()
+            # Modo real pode conter ativos deslistados ou atrasados que nao
+            # possuem os candles mais recentes. Nao deixe esses ativos antigos
+            # invalidar o alinhamento de todo o indice.
+            latest_timestamp = max(
+                asset_data.index.max()
+                for asset_data in aligned_data
+                if asset_data.index.max() is not None
+            )
+            active_aligned_data = [
+                asset_data
+                for asset_data in aligned_data
+                if latest_timestamp in asset_data.index
+            ]
+
+            if len(active_aligned_data) >= 1:
+                index_data = pd.concat(
+                    active_aligned_data,
+                    axis=1,
+                    join="inner",
+                ).dropna()
+            else:
+                index_data = pd.concat(
+                    aligned_data,
+                    axis=1,
+                    join="inner",
+                ).dropna()
             open_prices = index_data.filter(regex=r"^open_").sum(axis=1)
             high_prices = index_data.filter(regex=r"^high_").sum(axis=1)
             low_prices = index_data.filter(regex=r"^low_").sum(axis=1)

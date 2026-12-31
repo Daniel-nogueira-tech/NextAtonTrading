@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 client = Client()
 
-# Função para obter os dados de klines (candlesticks) da Binance
+# Função para obter os dados de klines (candlesticks) da Binance tempo real
 def get_klines(symbol, interval, total=5000):
     all_klines = []
     if total <= 0:
