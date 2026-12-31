@@ -6,14 +6,14 @@ data_correlations_bp = Blueprint('correlations', __name__)
 @data_correlations_bp.route('/api/data_correlations', methods=['POST','GET'])
 def get_data_correlations():
     time = request.args.get('time','5m')
-    mode = request.args.get('mode', 'simulation')
+    mode = request.args.get('mode', 'real')
     start = request.args.get('start','2021-01')
     end = request.args.get('end','2021-12')
 
     correlated_indices = index_correlated(
         time=time,
         mode=mode,
-        total=10000,
+        total=5000,
         start=start,
         end=end,
     )

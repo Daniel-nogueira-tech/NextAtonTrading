@@ -1,8 +1,45 @@
 import pandas as pd
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+import copy
+import time as time_module
 from controllers.symbols_controller import get_stored_symbols
 from controllers.trend_clarifications_controllers import trend_clarifications_atr
+
+
+_VPPR_CACHE = {}
+_VPPR_CACHE_LOCK = Lock()
+_VPPR_CACHE_MAX_SIZE = 64
+
+
+def _vppr_interval_seconds(interval):
+    if not interval:
+        return 300
+    try:
+        value = int(interval[:-1])
+        unit = interval[-1].lower()
+        multipliers = {"m": 60, "h": 3600, "d": 86400}
+        return value * multipliers.get(unit, 60)
+    except (TypeError, ValueError):
+        return 300
+
+
+def _vppr_next_expiration(interval):
+    interval_seconds = _vppr_interval_seconds(interval)
+    now = time_module.time()
+    return ((int(now) // interval_seconds) + 1) * interval_seconds
+
+
+def _vppr_movement_signature(klines):
+    return tuple(
+        (
+            str(k.get("closeTime", "")) if isinstance(k, dict) else "",
+            _get_movement_close(k) if isinstance(k, dict) and "closePrice" in k else _get_close(k),
+            _get_movement_volume(k) if isinstance(k, dict) and "closePrice" in k else _get_volume(k),
+        )
+        for k in klines
+    )
 
 
 def _get_open(kline):
@@ -79,13 +116,44 @@ def calculate_vppr(klines, accumulation_period="month"):
     if accumulation_period not in ("week", "month", "all"):
         raise ValueError("accumulation_period deve ser 'week', 'month' ou 'all'")
 
-    vppr_values = []
-    vppr_acumulado = 0
-    vppr_simple = []
-    current_period = None
-    previous_close = None
+    signature = _vppr_movement_signature(klines)
+    cache_key = (accumulation_period, signature)
 
-    for i, k in enumerate(klines):
+    with _VPPR_CACHE_LOCK:
+        snapshot = _VPPR_CACHE.get(cache_key)
+        if snapshot:
+            return (
+                copy.deepcopy(snapshot["vppr_values"]),
+                copy.deepcopy(snapshot["vppr_simple"]),
+            )
+
+        incremental_snapshot = None
+        for key, candidate in _VPPR_CACHE.items():
+            if (
+                key[0] == accumulation_period
+                and isinstance(key[1], tuple)
+                and len(candidate["signature"]) <= len(signature)
+                and candidate["signature"] == signature[:len(candidate["signature"])]
+            ):
+                if incremental_snapshot is None or len(candidate["signature"]) > len(incremental_snapshot["signature"]):
+                    incremental_snapshot = candidate
+
+    if incremental_snapshot:
+        vppr_values = copy.deepcopy(incremental_snapshot["vppr_values"])
+        vppr_simple = copy.deepcopy(incremental_snapshot["vppr_simple"])
+        vppr_acumulado = incremental_snapshot["vppr_acumulado"]
+        current_period = incremental_snapshot["current_period"]
+        previous_close = incremental_snapshot["previous_close"]
+        start_index = len(incremental_snapshot["signature"])
+    else:
+        vppr_values = []
+        vppr_simple = []
+        vppr_acumulado = 0
+        current_period = None
+        previous_close = None
+        start_index = 0
+
+    for i, k in enumerate(klines[start_index:], start=start_index):
         is_movement = isinstance(k, dict) and "closePrice" in k
 
         if accumulation_period != "all":
@@ -132,10 +200,34 @@ def calculate_vppr(klines, accumulation_period="month"):
         vppr_values.append(vppr_acumulado)
         vppr_simple.append(vppr_candle)
 
+    cache_snapshot = {
+        "signature": signature,
+        "vppr_values": copy.deepcopy(vppr_values),
+        "vppr_simple": copy.deepcopy(vppr_simple),
+        "vppr_acumulado": vppr_acumulado,
+        "current_period": current_period,
+        "previous_close": previous_close,
+    }
+
+    with _VPPR_CACHE_LOCK:
+        _VPPR_CACHE[(accumulation_period, signature)] = cache_snapshot
+        if len(_VPPR_CACHE) > _VPPR_CACHE_MAX_SIZE:
+            oldest_key = next(iter(_VPPR_CACHE))
+            del _VPPR_CACHE[oldest_key]
+
     return vppr_values, vppr_simple
 
 
 def _get_vppr_single(symbol, modo="real", time="5m", total=5000, accumulation_period="month"):
+    symbol = str(symbol).strip().upper()
+    result_cache_key = (symbol, modo, time, accumulation_period)
+
+    with _VPPR_CACHE_LOCK:
+        result_snapshot = _VPPR_CACHE.get(result_cache_key)
+        if result_snapshot and "result" in result_snapshot:
+            if modo == "simulation" or result_snapshot["expires_at"] > time_module.time():
+                return copy.deepcopy(result_snapshot["result"])
+
     trend_results = trend_clarifications_atr(
         symbols=symbol,
         time=time,
@@ -184,7 +276,17 @@ def _get_vppr_single(symbol, modo="real", time="5m", total=5000, accumulation_pe
                 "type": "buy" if vppr_simple[i] > 0 else "sell",
             }
         )
-    return result
+
+    with _VPPR_CACHE_LOCK:
+        _VPPR_CACHE[result_cache_key] = {
+            "result": copy.deepcopy(result),
+            "expires_at": _vppr_next_expiration(time) if modo == "real" else 0,
+        }
+        if len(_VPPR_CACHE) > _VPPR_CACHE_MAX_SIZE:
+            oldest_key = next(iter(_VPPR_CACHE))
+            del _VPPR_CACHE[oldest_key]
+
+    return copy.deepcopy(result)
 
 def get_vppr(symbols=None, symbol=None, modo="real", time="5m", accumulation_period="month"):
     default_symbols = get_stored_symbols()

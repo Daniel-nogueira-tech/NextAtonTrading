@@ -103,7 +103,7 @@ def _get_index_data(symbol, time, mode, total, start, end):
 
 
 # RETORNA O INDICE
-def index_correlated(time, mode, total=10000, start=None, end=None):
+def index_correlated(time, mode, total=5000, start=None, end=None):
     correlated_assets = get_all_correlated_assets() or {}
     selected_assets = {
         symbol: assets[assets > 0].sort_values(ascending=False).head(10)
