@@ -1,12 +1,46 @@
-import random
 import datetime
+import copy
+import time as time_module
+from threading import Lock
 import numpy as np
-import matplotlib.pyplot as plt
-from scipy.stats import gaussian_kde
 from scipy.signal import find_peaks
-from scipy.ndimage import gaussian_filter1d
-from controllers.trend_clarifications_controllers import trend_clarifications_atr
 from controllers.trend_primary_clarifications_controllers import trend_primary_clarifications_atr
+
+
+_SCHRODINGER_CACHE = {}
+_SCHRODINGER_CACHE_LOCK = Lock()
+_SCHRODINGER_CACHE_MAX_SIZE = 64
+
+
+def _schrodinger_interval_seconds(interval):
+    if not interval:
+        return 300
+    try:
+        value = int(interval[:-1])
+        unit = interval[-1].lower()
+        multipliers = {"m": 60, "h": 3600, "d": 86400}
+        return value * multipliers.get(unit, 60)
+    except (TypeError, ValueError):
+        return 300
+
+
+def _schrodinger_next_expiration(interval):
+    interval_seconds = _schrodinger_interval_seconds(interval)
+    now = time_module.time()
+    return ((int(now) // interval_seconds) + 1) * interval_seconds
+
+
+def _schrodinger_symbol_signature(orders):
+    return tuple(
+        (
+            str(order["time"]),
+            float(order["price"]),
+            float(order["volume"]),
+            str(order["type"]),
+            float(order["wave_function"]),
+        )
+        for order in orders
+    )
 
 
 def normalize_data(data):
@@ -329,12 +363,62 @@ def _calculate_schrodinger(orders):
         "power_surges": peaks,
     }
 
+
+def _calculate_schrodinger_cached(symbol, mode, interval, orders):
+    signature = _schrodinger_symbol_signature(orders)
+    cache_key = (str(symbol).strip().upper(), mode, interval)
+
+    with _SCHRODINGER_CACHE_LOCK:
+        snapshot = _SCHRODINGER_CACHE.get(cache_key)
+        if snapshot and snapshot["signature"] == signature:
+            if mode == "simulation" or snapshot["expires_at"] > time_module.time():
+                return copy.deepcopy(snapshot["result"])
+
+    result = _calculate_schrodinger(orders)
+
+    cache_snapshot = {
+        "signature": signature,
+        "result": copy.deepcopy(result),
+        "expires_at": _schrodinger_next_expiration(interval) if mode == "real" else 0,
+    }
+
+    with _SCHRODINGER_CACHE_LOCK:
+        _SCHRODINGER_CACHE[cache_key] = cache_snapshot
+        if len(_SCHRODINGER_CACHE) > _SCHRODINGER_CACHE_MAX_SIZE:
+            oldest_key = next(iter(_SCHRODINGER_CACHE))
+            del _SCHRODINGER_CACHE[oldest_key]
+
+    return copy.deepcopy(result)
+
+
 def get_schrodinger(
     symbols=None,
     mode=None,
     time="5m",
 ): 
     """Calcula o modelo separadamente para cada ativo recebido do VPPR."""
+    if isinstance(symbols, str):
+        symbols_key = tuple(
+            item.strip().upper()
+            for item in symbols.split(",")
+            if item.strip()
+        )
+    elif symbols is None:
+        symbols_key = ("*",)
+    else:
+        symbols_key = tuple(
+            str(item).strip().upper()
+            for item in symbols
+            if str(item).strip()
+        )
+
+    whole_cache_key = (symbols_key, mode, time)
+    with _SCHRODINGER_CACHE_LOCK:
+        whole_snapshot = _SCHRODINGER_CACHE.get(whole_cache_key)
+        if whole_snapshot:
+            if mode == "simulation" or whole_snapshot["expires_at"] > time_module.time():
+                return copy.deepcopy(whole_snapshot["result"])
+
     data = trend_primary_clarifications_atr(
         symbols=symbols,
         mode=mode,
@@ -347,8 +431,23 @@ def get_schrodinger(
         if not symbol_orders:
             continue
         try:
-            results[symbol] = _calculate_schrodinger(symbol_orders)
+            results[symbol] = _calculate_schrodinger_cached(
+                symbol,
+                mode,
+                time,
+                symbol_orders,
+            )
         except Exception as exc:
             results[symbol] = {"error": str(exc)}
 
-    return results
+    whole_snapshot = {
+        "result": copy.deepcopy(results),
+        "expires_at": _schrodinger_next_expiration(time) if mode == "real" else 0,
+    }
+    with _SCHRODINGER_CACHE_LOCK:
+        _SCHRODINGER_CACHE[whole_cache_key] = whole_snapshot
+        if len(_SCHRODINGER_CACHE) > _SCHRODINGER_CACHE_MAX_SIZE:
+            oldest_key = next(iter(_SCHRODINGER_CACHE))
+            del _SCHRODINGER_CACHE[oldest_key]
+
+    return copy.deepcopy(results)
