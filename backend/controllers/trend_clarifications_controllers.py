@@ -6,6 +6,89 @@ from controllers.data_to_simulation_controllers import get_klines_data_simulatio
 from controllers.pivot_controller import pivots_classification
 from controllers.macd_trend_controller import calculate_macd_ema
 from controllers.atr_controller import _get_atr_for_candle, calculate_atr_wilder_from_data
+from threading import Lock
+import copy
+import time as time_module
+
+
+_TREND_STATE_CACHE = {}
+_TREND_STATE_CACHE_LOCK = Lock()
+_TREND_STATE_CACHE_MAX_SIZE = 16
+
+
+def _trend_interval_seconds(interval):
+    if not interval:
+        return 300
+    try:
+        value = int(interval[:-1])
+        unit = interval[-1].lower()
+        multipliers = {"m": 60, "h": 3600, "d": 86400}
+        return value * multipliers.get(unit, 60)
+    except (TypeError, ValueError):
+        return 300
+
+
+def _trend_data_signature(data):
+    return tuple(
+        (
+            item["Tempo"],
+            item["Abertura"],
+            item["Maximo"],
+            item["Minimo"],
+            item["Fechamento"],
+            item["Volume"],
+        )
+        for item in data
+    )
+
+
+def _trend_snapshot_matches(previous_signature, data_signature):
+    if len(previous_signature) > len(data_signature):
+        return False
+    return previous_signature == data_signature[:len(previous_signature)]
+
+
+def _merge_trend_data(previous_data, latest_data):
+    if not previous_data:
+        return latest_data
+
+    merged = {item["Tempo"]: item for item in previous_data}
+    for item in latest_data:
+        merged[item["Tempo"]] = item
+    return [merged[key] for key in sorted(merged, key=lambda value: value)]
+
+
+def _trend_next_expiration(interval):
+    interval_seconds = _trend_interval_seconds(interval)
+    now = time_module.time()
+    return ((int(now) // interval_seconds) + 1) * interval_seconds
+
+
+def _extend_cached_atrs(atrs, data, previous_length, period):
+    if not atrs:
+        return calculate_atr_wilder_from_data(data, period=period)
+
+    if previous_length < period and len(data) >= period + 1:
+        return calculate_atr_wilder_from_data(data, period=period)
+
+    if len(data) <= period:
+        return atrs
+
+    for candle_index in range(previous_length, len(data)):
+        if candle_index < period + 1:
+            continue
+
+        high = float(data[candle_index]["Maximo"])
+        low = float(data[candle_index]["Minimo"])
+        prev_close = float(data[candle_index - 1]["Fechamento"])
+        tr = max(
+            high - low,
+            abs(high - prev_close),
+            abs(low - prev_close),
+        )
+        atrs.append((atrs[-1] * (period - 1) + tr) / period)
+
+    return atrs
 
 
 # Helpers para normalizar retorno dos dados de simulação e tempo real
@@ -32,6 +115,19 @@ def _format_candle_for_response(kline):
 # Função principal para obter as clarificações de tendência usando ATR
 def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
     print(f"Calculating trend clarifications for {symbol} with time {time} and mode {mode}")
+    cache_key = (symbol, time, mode, total)
+
+    # Resposta em memória antes de qualquer chamada de rede ou acesso ao banco.
+    # Em tempo real, os dados sao considerados frescos ate fechar o proximo candle.
+    with _TREND_STATE_CACHE_LOCK:
+        early_snapshot = _TREND_STATE_CACHE.get(cache_key)
+        if (
+            early_snapshot
+            and mode == "real"
+            and early_snapshot.get("expires_at", 0) > time_module.time()
+        ):
+            return early_snapshot["movements"]
+
     #  Busca os klines na Binance
     try:
         if mode == "simulation":
@@ -50,8 +146,17 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
 
         else:
             # 🔁 Pega os dados em tempo real da Binance
-            raw_data = get_klines(symbol, time, total)
-            data = format_raw_data(raw_data)
+            with _TREND_STATE_CACHE_LOCK:
+                stale_snapshot = _TREND_STATE_CACHE.get(cache_key)
+
+            if stale_snapshot and stale_snapshot.get("data"):
+                raw_data = get_klines(symbol, time, 1000)
+                latest_data = format_raw_data(raw_data)
+                data = _merge_trend_data(stale_snapshot["data"], latest_data)
+                data = data[-total:]
+            else:
+                raw_data = get_klines(symbol, time, total)
+                data = format_raw_data(raw_data)
             print(f"✅ dados formatados: {len(data)} candles")
 
         # Garante que a sequência de candles esteja ordenada pelo tempo para manter ATR e classificação sincronizados
@@ -64,22 +169,44 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
         print(f"❌ Erro ao buscar klines de {symbol}: {str(e)}")
         raise Exception(f"Erro ao buscar klines de {symbol}: {str(e)}")
 
+    cache_key = (symbol, time, mode, total)
+    data_signature = _trend_data_signature(data)
+    snapshot = None
+
+    with _TREND_STATE_CACHE_LOCK:
+        cached_snapshot = _TREND_STATE_CACHE.get(cache_key)
+        if cached_snapshot and _trend_snapshot_matches(
+            cached_snapshot["data_signature"], data_signature
+        ):
+            snapshot = copy.deepcopy(cached_snapshot)
+
+        if snapshot is not None:
+            previous_length = len(snapshot["data_signature"])
+            if len(data) == previous_length:
+                return copy.deepcopy(snapshot["movements"])
+
     # Extrai preços de fechamento e tempos
     closes = [item["Fechamento"] for item in data]
     timestamps = [item["Tempo"] for item in data]
     
     print(f"✅ closes: {len(closes)}, timestamps: {len(timestamps)}")
 
-    # Calcula o ATR suavizado usando os candles já carregados.
-    # Isso evita uma segunda chamada à Binance para o mesmo ativo.
-    atrs = calculate_atr_wilder_from_data(data, period=182)
+    atr_period = 182
+    if snapshot is not None:
+        atrs = _extend_cached_atrs(
+            snapshot["atrs"],
+            data,
+            previous_length,
+            atr_period,
+        )
+    else:
+        atrs = calculate_atr_wilder_from_data(data, period=atr_period)
     print(f"✅ ATRs calculados: {len(atrs) if atrs else 0}")
     
     if not atrs:
         raise ValueError("ATR não pôde ser calculado.")
 
     verify_time_multiply =  18 # 18
-    atr_period = 182
 
     # Sincroniza o ATR com cada candle para manter a classificação alinhada à volatilidade
     # A cada iteração, limit e confirmar são recalculados com base no ATR do candle atual.
@@ -124,25 +251,58 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
     last_pivot_rally_sec_high = None
     last_pivot_rally_sec_high_temp = None
 
-    # Primeiro ponto é sempre um Rally Natural Inicial
-    movements.append(
-        {
-            "closeTime": timestamps[0],
-            "closePrice": reference_point,
-            "tipo": "Rally Natural (inicial)",
-            "limite": limit,
-        }
-    )
-    
-    # Salvar dados completos antes da classificação
-    for r in data:
-        candles.append(_format_candle_for_response(r))
+    if snapshot is not None:
+        state = snapshot["state"]
+        top = snapshot["top"]
+        bottom = snapshot["bottom"]
+        reference_point = snapshot["reference_point"]
+        starting_point = snapshot["starting_point"]
+        current_trend = snapshot["current_trend"]
+        cont = snapshot["cont"]
+        movements = copy.deepcopy(snapshot["movements"])
+        candles = copy.deepcopy(snapshot["candles"])
+        accumulated_volume = snapshot["accumulated_volume"]
 
-    accumulated_volume = candles[0]["volume"]
+        last_pivot_high = snapshot["last_pivot_high"]
+        last_pivot_down = snapshot["last_pivot_down"]
+        last_pivot_reaction_sec_high = snapshot["last_pivot_reaction_sec_high"]
+        last_pivot_reaction_sec_low = snapshot["last_pivot_reaction_sec_low"]
+        last_pivot_reaction_sec_high_temp = snapshot["last_pivot_reaction_sec_high_temp"]
+        last_pivot_reaction_sec_low_temp = snapshot["last_pivot_reaction_sec_low_temp"]
+        last_pivot_rally_high = snapshot["last_pivot_rally_high"]
+        last_pivot_rally_low = snapshot["last_pivot_rally_low"]
+        last_pivot_rally_high_temp = snapshot["last_pivot_rally_high_temp"]
+        last_pivot_rally_low_temp = snapshot["last_pivot_rally_low_temp"]
+        last_pivot_rally_sec_low = snapshot["last_pivot_rally_sec_low"]
+        last_pivot_rally_sec_low_temp = snapshot["last_pivot_rally_sec_low_temp"]
+        last_pivot_rally_sec_high = snapshot["last_pivot_rally_sec_high"]
+        last_pivot_rally_sec_high_temp = snapshot["last_pivot_rally_sec_high_temp"]
+
+    if snapshot is None:
+        # Primeiro ponto é sempre um Rally Natural Inicial
+        movements.append(
+            {
+                "closeTime": timestamps[0],
+                "closePrice": reference_point,
+                "tipo": "Rally Natural (inicial)",
+                "limite": limit,
+            }
+        )
+
+        # Salvar dados completos antes da classificação
+        for r in data:
+            candles.append(_format_candle_for_response(r))
+
+        accumulated_volume = candles[0]["volume"]
+        start_index = 1
+    else:
+        start_index = previous_length
+        for r in data[start_index:]:
+            candles.append(_format_candle_for_response(r))
     
     # Salva os dados completos em outra tabela antes de classificar
 
-    for i in range(1, len(closes)):
+    for i in range(start_index, len(closes)):
         current_atr = _get_atr_for_candle(atrs, i, atr_period)
         limit = current_atr * verify_time_multiply
         confirmar = limit / 2
@@ -378,7 +538,26 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                         }
                     )
                     added_movement = True
-
+                elif (
+                    not added_movement
+                    and last_pivot_reaction_sec_low is not None
+                    and price <= last_pivot_reaction_sec_low - (confirmar * 1.2)
+                ):
+                    # Reversão para tendência de baixa
+                    state = "tendencia_baixa"
+                    current_trend = "Baixa"
+                    bottom = price
+                    last_pivot_reaction_sec_low = None
+                    reference_point = price
+                    movements.append(
+                        {
+                            "closeTime": tempo,
+                            "closePrice": price,
+                            "tipo": "Tendência Baixa (venda)",
+                            "limite": limit,
+                        }
+                    )
+                    added_movement = True
 
             elif current_trend == "Baixa":
                 # Vindo de tendência baixa
@@ -503,6 +682,25 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
                     )
                     added_movement = True
 
+                elif (
+                    not added_movement
+                    and last_pivot_reaction_sec_high is not None
+                    and price >= last_pivot_reaction_sec_high + (confirmar * 1.2)
+                ):
+                    state = "tendencia_alta"
+                    current_trend = "Alta"
+                    top = price
+                    last_pivot_reaction_sec_high = None
+                    reference_point = price
+                    movements.append(
+                        {
+                            "closeTime": tempo,
+                            "closePrice": price,
+                            "tipo": "Tendência Alta (compra)",
+                            "limite": limit,
+                        }
+                    )
+                    added_movement = True
 
         # === RALLY NATURAL ===
         elif state == "rally_natural":
@@ -1096,6 +1294,10 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
 
     point_pivot = pivots_classification(movements)
 
+    pivot_by_position = {
+        (p["pivot_closeTime"], p["pivot_closePrice"]): p
+        for p in point_pivot
+    }
 
     # Cria lista de tuplas para bulk insert
     movements_to_save = []
@@ -1105,18 +1307,51 @@ def _trend_clarifications_atr_single(symbol, time, mode , total = 10000):
         type = m["tipo"]
         atr = m["limite"]
 
-                # Se existir pivô correspondente, adiciona dentro do objeto movement
-        # procura se existe pivô com mesmo closeTime e closePrice
-        for p in point_pivot:
-            if p["pivot_closeTime"] == date and abs(p["pivot_closePrice"] - price) < 1e-6:
-                # adiciona os dados do pivô dentro do movimento
-                m["pivot"] = p
-                break
-
+        pivot = pivot_by_position.get((date, price))
+        if pivot is not None:
+            m["pivot"] = pivot
 
         movements_to_save.append((date, price, type, atr))
+
+    cache_snapshot = {
+        "data_signature": data_signature,
+        "data": copy.deepcopy(data),
+        "expires_at": _trend_next_expiration(time) if mode == "real" else 0,
+        "atrs": list(atrs),
+        "movements": copy.deepcopy(movements),
+        "candles": copy.deepcopy(candles),
+        "accumulated_volume": accumulated_volume,
+        "cont": cont,
+        "state": state,
+        "top": top,
+        "bottom": bottom,
+        "reference_point": reference_point,
+        "starting_point": starting_point,
+        "current_trend": current_trend,
+        "last_pivot_high": last_pivot_high,
+        "last_pivot_down": last_pivot_down,
+        "last_pivot_reaction_sec_high": last_pivot_reaction_sec_high,
+        "last_pivot_reaction_sec_low": last_pivot_reaction_sec_low,
+        "last_pivot_reaction_sec_high_temp": last_pivot_reaction_sec_high_temp,
+        "last_pivot_reaction_sec_low_temp": last_pivot_reaction_sec_low_temp,
+        "last_pivot_rally_high": last_pivot_rally_high,
+        "last_pivot_rally_low": last_pivot_rally_low,
+        "last_pivot_rally_high_temp": last_pivot_rally_high_temp,
+        "last_pivot_rally_low_temp": last_pivot_rally_low_temp,
+        "last_pivot_rally_sec_low": last_pivot_rally_sec_low,
+        "last_pivot_rally_sec_low_temp": last_pivot_rally_sec_low_temp,
+        "last_pivot_rally_sec_high": last_pivot_rally_sec_high,
+        "last_pivot_rally_sec_high_temp": last_pivot_rally_sec_high_temp,
+    }
+
+    with _TREND_STATE_CACHE_LOCK:
+        _TREND_STATE_CACHE[cache_key] = cache_snapshot
+        if len(_TREND_STATE_CACHE) > _TREND_STATE_CACHE_MAX_SIZE:
+            oldest_key = next(iter(_TREND_STATE_CACHE))
+            del _TREND_STATE_CACHE[oldest_key]
+
     # Mantém o formato original e adiciona a classificação de cada movimento.
-    return movements
+    return copy.deepcopy(movements)
 
 def trend_clarifications_atr(symbols, time="5m", mode="real"):
     default_symbols = get_stored_symbols()

@@ -1349,9 +1349,9 @@ export const useOperatingInputs = (
                 entryStop < currentPrice &&
                 currentPrice >= buyTriggerPrice &&
                 currentPrice <= (buyTriggerPrice + (lastTrend?.limite / 1.5)) &&
-                lastSchrodinger?.evolution?.psiBuy >= 0.51 &&
+                //lastSchrodinger?.evolution?.psiBuy >= 0.51 &&
                 vpprDirection === 'BUY' &&
-                // vpprEmaDirection === 'BUY' &&
+               // vpprEmaDirection === 'BUY' &&
                 //Number(lastVppr?.vpprDelta12h) > 0 &&
                 !TYPE_BUY_EXIT.includes(lastTrend?.type)
 
@@ -1367,9 +1367,9 @@ export const useOperatingInputs = (
                 entryStop > currentPrice &&
                 currentPrice <= sellTriggerPrice &&
                 currentPrice >= (sellTriggerPrice - (lastTrend?.limite / 1.5)) &&
-                lastSchrodinger?.evolution?.psiSell >= 0.51 &&
+                //lastSchrodinger?.evolution?.psiSell >= 0.51 &&
                 vpprDirection === 'SELL' &&
-                // vpprEmaDirection === 'SELL' &&
+               // vpprEmaDirection === 'SELL' &&
                 //Number(lastVppr?.vpprDelta12h) < 0 &&
                 !TYPE_SELL_EXIT.includes(lastTrend?.type)
 
@@ -1390,7 +1390,7 @@ export const useOperatingInputs = (
                     flags.inputExecuted &&
                     lastPartialEntry?.type === 'TREND_PARTIAL_BUY' &&
                     currentPrice >= lastPartialEntry?.partialBuy &&
-                    Number(flags.numberEntries) >= 1 &&
+                    Number(flags.numberEntries) < 3 &&
                     directionAllowsBuy
                 )
 
@@ -1412,7 +1412,7 @@ export const useOperatingInputs = (
                     flags.inputExecuted &&
                     lastPartialEntry?.type === 'TREND_PARTIAL_SELL' &&
                     currentPrice <= lastPartialEntry?.partialSell &&
-                    Number(flags.numberEntries) >= 1 &&
+                    Number(flags.numberEntries) < 3 &&
                     directionAllowsSell
                 )
 

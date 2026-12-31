@@ -43,36 +43,9 @@ const DEFAULT_ENGINE_SPEED = 500
 const EMPTY_SIGNALS = []
 
 const FIBONACCI_LEVELS = [0, 0.382, 0.5, 0.618, 1]
-const FUTURE_PROJECTION_DAYS = 60
-const SECONDS_PER_DAY = 24 * 60 * 60
 
 const buildFutureProjectionTimes = (candles, drawings = []) => {
-  const lastTime = candles[candles.length - 1]?.time
-  if (typeof lastTime !== 'number') return []
-
-  const drawingTimes = drawings
-    .flatMap(drawing => drawing.points)
-    .map(point => normalizeChartTime(point.time))
-    .filter(time => Number.isFinite(time) && time > lastTime)
-
-  const furthestDrawingTime = drawingTimes.length > 0
-    ? Math.max(lastTime, ...drawingTimes)
-    : lastTime
-  const projectionDays = Math.max(
-    FUTURE_PROJECTION_DAYS,
-    Math.ceil((furthestDrawingTime - lastTime) / SECONDS_PER_DAY),
-  )
-
-  const projectionTimes = new Set(
-    Array.from({ length: projectionDays }, (_, index) => (
-      lastTime + (index + 1) * SECONDS_PER_DAY
-    )),
-  )
-  drawingTimes.forEach(time => projectionTimes.add(time))
-
-  return Array.from(projectionTimes)
-    .sort((first, second) => first - second)
-    .map(time => ({ time, value: 0 }))
+  return []
 }
 
 const getOverlayArrayHash = (items, getLastTime) => {
@@ -520,33 +493,33 @@ const normalizeChartTime = (time) => {
 }
 
 const resolveProjectionDrawingPoint = (chart, candles, event) => {
-  if (!event?.point) return null
+  if (!chart || !event?.point) return null
 
-  const logical = chart?.timeScale().coordinateToLogical(event.point.x)
-  const lastTime = candles[candles.length - 1]?.time
-  const previousTime = candles[candles.length - 2]?.time
-  if (!Number.isFinite(lastTime) || !Number.isFinite(logical)) return null
+  const logical = chart.timeScale().coordinateToLogical(event.point.x)
+  const lastTime = normalizeChartTime(candles[candles.length - 1]?.time)
+  if (!Number.isFinite(logical)) return null
 
-  const lastCoordinate = chart.timeScale().timeToCoordinate(lastTime)
+  let lastCoordinate = null
+  if (Number.isFinite(lastTime)) {
+    lastCoordinate = chart.timeScale().timeToCoordinate(lastTime)
+  }
   const lastIndex = Number.isFinite(lastCoordinate)
     ? chart.timeScale().coordinateToLogical(lastCoordinate)
     : candles.length - 1
 
   if (Number.isFinite(lastIndex) && logical > lastIndex) {
-    const eventInterval = Number.isFinite(previousTime)
-      ? Math.max(1, lastTime - previousTime)
-      : SECONDS_PER_DAY
     return {
-      time: lastTime + (Math.round(logical - lastIndex) * eventInterval),
       logical,
       inProjection: true,
     }
   }
 
   return {
-    time: normalizeChartTime(
-      event.time ?? chart.timeScale().coordinateToTime(event.point.x),
-    ),
+    time: (() => {
+      const chartTime = event.time
+        ?? chart.timeScale().coordinateToTime(event.point.x)
+      return normalizeChartTime(chartTime)
+    })(),
     logical,
     inProjection: false,
   }
@@ -1372,7 +1345,10 @@ const GraphicsRenko = () => {
       )
       const time = resolved?.time
       const price = series.coordinateToPrice(y)
-      if (!Number.isFinite(time) || !Number.isFinite(price)) return null
+      if (
+        (!resolved?.inProjection && !Number.isFinite(time)) ||
+        !Number.isFinite(price)
+      ) return null
       return {
         x,
         y,
@@ -1498,7 +1474,10 @@ const GraphicsRenko = () => {
     )
     const time = resolved?.time
     const price = series.coordinateToPrice(y)
-    if (time === null || price === null) return
+    if (
+      (!resolved?.inProjection && !Number.isFinite(time)) ||
+      !Number.isFinite(price)
+    ) return
 
     const drawing = analysisDrawings[drawingIndex]
     if (!drawing) return
@@ -1845,7 +1824,7 @@ const GraphicsRenko = () => {
         event,
       )
       const time = resolved?.time
-      if (!Number.isFinite(time)) return null
+      if (!resolved?.inProjection && !Number.isFinite(time)) return null
       return {
         time,
         price,
@@ -2082,7 +2061,7 @@ const GraphicsRenko = () => {
         event,
       )
       const time = resolved?.time
-      if (!Number.isFinite(time)) return null
+      if (!resolved?.inProjection && !Number.isFinite(time)) return null
       return {
         time,
         price,
