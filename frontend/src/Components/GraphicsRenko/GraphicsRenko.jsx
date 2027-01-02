@@ -42,7 +42,7 @@ const DEFAULT_ENGINE_SPEED = 500
 // MIG-F3: keep empty signal props stable for the memoized active-operation overlay.
 const EMPTY_SIGNALS = []
 
-const FIBONACCI_LEVELS = [0, 0.382, 0.5, 0.618, 1]
+const FIBONACCI_LEVELS = [0, 0.382, 0.5, 0.618, 1, 1.382, 1.618, 2.382]
 
 const buildFutureProjectionTimes = (candles, drawings = []) => {
   return []

@@ -411,6 +411,49 @@ export const ContextGraphicsProvider = ({ children }) => {
                 return null
             }
         }
+        const requestPaginatedFeed = async (name, url) => {
+            try {
+                let page = 1
+                let hasNext = true
+                const itemsBySymbol = new Map()
+
+                while (hasNext) {
+                    const separator = url.includes('?') ? '&' : '?'
+                    const response = await axios.get(
+                        `${url}${separator}page=${page}&page_size=10`
+                    )
+                    const payload = response.data
+                    const pageItems = Array.isArray(payload?.data)
+                        ? payload.data
+                        : payload?.data && typeof payload.data === 'object'
+                            ? Object.entries(payload.data).map(([symbol, item]) => ({
+                                ...item,
+                                symbol,
+                            }))
+                        : Array.isArray(payload)
+                            ? payload
+                            : []
+
+                    pageItems.forEach((item) => {
+                        const key = item?.symbol || `index:${item?.index}`
+                        itemsBySymbol.set(key, item)
+                    })
+
+                    const pagination = payload?.pagination
+                    if (!pagination) {
+                        hasNext = false
+                    } else {
+                        hasNext = Boolean(pagination.has_next)
+                        page = Number(pagination.page || page) + 1
+                    }
+                }
+
+                return Array.from(itemsBySymbol.values())
+            } catch (error) {
+                console.error(`Erro ao carregar ${name}`, error)
+                return null
+            }
+        }
         try {
             let nextSources = null
 
@@ -424,13 +467,13 @@ export const ContextGraphicsProvider = ({ children }) => {
                     rsiData,
                     schrodingerData
                 ] = await Promise.all([
-                    requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}`),
-                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index?mode=${mode}&time=5m`),
+                    requestPaginatedFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}`),
+                    requestPaginatedFeed('price-index', `${urlBackend}/api/get_correlated_index?mode=${mode}&time=5m`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}`),
-                    requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}`),
-                    requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}`),
-                    requestFeed('rsi', `${urlBackend}/api/rsi?mode=${mode}`),
-                    requestFeed('schrodinger', `${urlBackend}/api/schrodinger?mode=${mode}`)
+                    requestPaginatedFeed('trend', `${urlBackend}/api/trend?mode=${mode}`),
+                    requestPaginatedFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}`),
+                    requestPaginatedFeed('rsi', `${urlBackend}/api/rsi?mode=${mode}`),
+                    requestPaginatedFeed('schrodinger', `${urlBackend}/api/schrodinger?mode=${mode}`)
                 ]);
 
                 nextSources = {
@@ -452,13 +495,13 @@ export const ContextGraphicsProvider = ({ children }) => {
                     rsiData,
                     schrodingerData
                 ] = await Promise.all([
-                    requestFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}&symbol=${activeSymbol}`),
-                    requestFeed('price-index', `${urlBackend}/api/get_correlated_index?mode=${mode}&time=5m&symbol=${activeSymbol}`),
+                    requestPaginatedFeed('price_data', `${urlBackend}/api/price_data?mode=${mode}&symbol=${encodeURIComponent(activeSymbol)}`),
+                    requestPaginatedFeed('price-index', `${urlBackend}/api/get_correlated_index?mode=${mode}&time=5m&symbol=${encodeURIComponent(activeSymbol)}`),
                     requestFeed('trend-primary', `${urlBackend}/api/trend-primary?mode=${mode}&symbol=${activeSymbol}`),
-                    requestFeed('trend', `${urlBackend}/api/trend?mode=${mode}&symbol=${activeSymbol}`),
-                    requestFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}&symbol=${activeSymbol}`),
-                    requestFeed('rsi', `${urlBackend}/api/rsi?mode=${mode}&symbol=${activeSymbol}`),
-                    requestFeed('schrodinger', `${urlBackend}/api/schrodinger?mode=${mode}&symbol=${encodeURIComponent(activeSymbol)}`)
+                    requestPaginatedFeed('trend', `${urlBackend}/api/trend?mode=${mode}&symbol=${encodeURIComponent(activeSymbol)}`),
+                    requestPaginatedFeed('vppr', `${urlBackend}/api/vppr?mode=${mode}&symbol=${encodeURIComponent(activeSymbol)}`),
+                    requestPaginatedFeed('rsi', `${urlBackend}/api/rsi?mode=${mode}&symbol=${encodeURIComponent(activeSymbol)}`),
+                    requestPaginatedFeed('schrodinger', `${urlBackend}/api/schrodinger?mode=${mode}&symbol=${encodeURIComponent(activeSymbol)}`)
                 ]);
 
                 nextSources = {
